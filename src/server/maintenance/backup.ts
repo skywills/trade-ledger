@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -8,7 +8,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -316,10 +316,17 @@ export async function createBackup(
 
     mkdirSync(dirname(outputPath), { recursive: true });
     const entries = readdirSync(stagingDir);
-    await create(
-      { file: outputPath, cwd: stagingDir, portable: true },
-      entries,
+    // Keep a previous CLI backup intact until tar finishes on the same filesystem.
+    const pending = join(
+      dirname(outputPath),
+      `.backup-${randomUUID()}.partial`,
     );
+    try {
+      await create({ file: pending, cwd: stagingDir, portable: true }, entries);
+      await rename(pending, outputPath);
+    } finally {
+      await rm(pending, { force: true });
+    }
     return manifest;
   } finally {
     await rm(stagingDir, { recursive: true, force: true });

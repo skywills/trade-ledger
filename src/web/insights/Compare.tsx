@@ -193,18 +193,25 @@ export function BuildComparison({
   builds: { id: string; createdAt: string; active: number }[];
 }) {
   const past = builds.filter((b) => !b.active);
-  const [id, setId] = useState(() =>
-    new URLSearchParams(window.location.search).get("compare") === "previous"
-      ? (past[0]?.id ?? "")
-      : "",
-  );
-  if (!past.length) return null;
+  const [id, setId] = useState(() => {
+    const target = new URLSearchParams(window.location.search).get("compare");
+    return target === "previous" ? (past[0]?.id ?? "") : (target ?? "");
+  });
+  const available = past.some((b) => b.id === id);
+  if (!past.length && !id) return null;
   return (
     <section className="card">
       <h3>Compare builds</h3>
+      {id && !available && (
+        <p role="status">The requested comparison is no longer available.</p>
+      )}
       <label>
         Compare with active build{" "}
-        <select value={id} onChange={(e) => setId(e.target.value)}>
+        <select
+          value={available ? id : ""}
+          disabled={!past.length}
+          onChange={(e) => setId(e.target.value)}
+        >
           <option value="">Select a build</option>
           {past.map((b) => (
             <option key={b.id} value={b.id}>
@@ -213,7 +220,7 @@ export function BuildComparison({
           ))}
         </select>
       </label>
-      {past.some((b) => b.id === id) && (
+      {available && (
         <Compare key={id + builds.find((b) => b.active)?.id} id={id} />
       )}
     </section>
