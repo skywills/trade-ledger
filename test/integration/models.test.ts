@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -855,3 +855,113 @@ function readDefault(store: Store): string | null {
     .get() as { id: string | null } | undefined;
   return row?.id ?? null;
 }
+
+describe("model verification and chat admission", () => {
+  const headers = { origin: ORIGIN };
+  async function setup(provider: InferenceServer) {
+    const app = await routeApp();
+    const payload = baseInput({ name: "probe", endpoint: provider.url });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/models",
+      headers,
+      payload,
+    });
+    expect(created.statusCode).toBe(201);
+    const { id } = created.json().profile;
+    const url = `/api/models/${id}`;
+    return {
+      check: async () =>
+        (
+          await app.inject({ method: "POST", url: `${url}/test`, headers })
+        ).json().result,
+      edit: () =>
+        app.inject({
+          method: "PUT",
+          url,
+          headers,
+          payload: { ...payload, modelId: "test-local-b", expectedRevision: 1 },
+        }),
+      compatibility: async () =>
+        (await app.inject("/api/models")).json().profiles[0].compatibility,
+      start: () =>
+        app.inject({
+          method: "POST",
+          url: "/api/chat/threads",
+          headers,
+          payload: { profileId: id },
+        }),
+    };
+  }
+
+  it("keeps the current verification visible after a late check of the prior revision", async () => {
+    let release = () => {};
+    let signalStarted = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      signalStarted = resolve;
+    });
+    const step = { kind: "tool-call" as const, arguments: { value: "ok" } };
+    const api = await setup(
+      await server({
+        plan: [
+          {
+            ...step,
+            beforeReply: () => {
+              signalStarted();
+              return gate;
+            },
+          },
+          step,
+        ],
+      }),
+    );
+    const first = api.check();
+    try {
+      await started;
+      expect((await api.edit()).statusCode).toBe(200);
+      expect(await api.compatibility()).toMatchObject({ status: "unchecked" });
+      expect(await api.check()).toMatchObject({
+        status: "verified",
+        profileRevision: 2,
+      });
+    } finally {
+      release();
+    }
+    expect(await first).toMatchObject({
+      status: "verified",
+      profileRevision: 1,
+    });
+    expect(await api.compatibility()).toMatchObject({
+      status: "verified",
+      profileRevision: 2,
+    });
+    expect((await api.start()).statusCode).toBe(201);
+  });
+
+  it.each([
+    ["journal_probe", { value: "ok" }, null],
+    ["other", { value: "ok" }, "TOOL_MISMATCH"],
+    ["journal_probe", {}, "MALFORMED_ARGUMENTS"],
+    ["journal_probe", { value: 2 }, "MALFORMED_ARGUMENTS"],
+    ["journal_probe", { value: "ok", unknown: true }, "MALFORMED_ARGUMENTS"],
+  ] as const)(
+    "enforces probe schema for %s(%j)",
+    async (toolName, input, reason) => {
+      const api = await setup(
+        await server({
+          plan: [{ kind: "tool-call", toolName, arguments: input }],
+        }),
+      );
+      expect(await api.check()).toMatchObject({
+        status: reason ? "failed" : "verified",
+        reason,
+      });
+      const chat = await api.start();
+      expect(chat.statusCode).toBe(reason ? 409 : 201);
+      if (reason) expect(chat.json().code).toBe("PROFILE_NOT_VERIFIED");
+    },
+  );
+});

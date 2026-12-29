@@ -1,4 +1,5 @@
 import { ProtocolStreamError, type ToolDefinition } from "@nathapp/nax-ai";
+import { z } from "zod";
 import type { Id } from "../../shared/domain.js";
 import type { Store } from "../storage/database.js";
 import { buildCompatibilityClient, wireProviderId } from "./catalog.js";
@@ -33,16 +34,13 @@ export interface CompatibilityResult {
   durationMs: number;
 }
 
+const ProbeInput = z.strictObject({ value: z.string() });
+
 const PROBE_TOOL: ToolDefinition = {
   name: "journal_probe",
   description:
     "Report the probe value back to the caller. This is a connectivity check.",
-  inputSchema: {
-    type: "object",
-    properties: { value: { type: "string" } },
-    required: ["value"],
-    additionalProperties: false,
-  },
+  inputSchema: z.toJSONSchema(ProbeInput, { io: "input", target: "draft-7" }),
 };
 
 /** Probe output cap; leaves room for a reasoning model to think before calling. */
@@ -97,7 +95,7 @@ function probeSucceeded(
   if (call === undefined || call.name !== PROBE_TOOL.name) {
     return "TOOL_MISMATCH";
   }
-  if (call.input === null || typeof call.input !== "object") {
+  if (!ProbeInput.safeParse(call.input).success) {
     return "MALFORMED_ARGUMENTS";
   }
   return "verified";

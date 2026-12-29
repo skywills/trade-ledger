@@ -60,6 +60,12 @@ function AttachmentChips({
   );
 }
 
+export interface DraftMessage {
+  clientMessageId: string;
+  text: string;
+  attachments: AttachmentDto[];
+}
+
 export function Composer({
   disabled,
   initialText,
@@ -75,7 +81,7 @@ export function Composer({
   onStop?: (() => void) | undefined;
   stopping?: boolean;
   initialText: string;
-  onSend: (text: string, attachments: AttachmentDto[]) => Promise<void>;
+  onSend: (message: DraftMessage) => Promise<void>;
   placeholder?: string;
   autoFocus?: boolean;
   footer?: ReactNode;
@@ -87,6 +93,7 @@ export function Composer({
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
+  const pending = useRef<DraftMessage | null>(null);
   const sendingRef = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const textArea = useRef<HTMLTextAreaElement>(null);
@@ -121,10 +128,26 @@ export function Composer({
     sendingRef.current = true;
     setSending(true);
     try {
-      await onSend(
-        trimmed,
-        staged.map(({ previewId, filename }) => ({ previewId, filename })),
-      );
+      // A failed request may already have been accepted. Retry the same
+      // payload with its original key until the server acknowledges it.
+      const attachments = staged.map(({ previewId, filename }) => ({
+        previewId,
+        filename,
+      }));
+      if (
+        pending.current?.text !== trimmed ||
+        JSON.stringify(pending.current.attachments) !==
+          JSON.stringify(attachments)
+      ) {
+        pending.current = {
+          clientMessageId: crypto.randomUUID(),
+          text: trimmed,
+          attachments,
+        };
+      }
+      await onSend(pending.current);
+      pending.current = null;
+      setError(null);
       setText("");
       setStaged([]);
     } catch (err) {

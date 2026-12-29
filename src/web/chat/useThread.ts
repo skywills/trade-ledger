@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AnswerResponseSchema,
-  type AttachmentDto,
   CancelResponseSchema,
   SendMessageResponseSchema,
   ThreadDetailSchema,
 } from "../../shared/chat-api.js";
 import { ApiError, request, requestJson } from "../api.js";
+import type { DraftMessage } from "./Composer.js";
 import { createReloader } from "./reloader.js";
 import {
   applyFrame,
@@ -94,13 +94,12 @@ export function useThread(threadId: string) {
   }, [threadId, reloader]);
 
   const send = useCallback(
-    async (text: string, attachments: AttachmentDto[]) => {
-      const clientMessageId = crypto.randomUUID();
+    async (message: DraftMessage) => {
       await requestJson(
         `/api/chat/threads/${threadId}/messages`,
         SendMessageResponseSchema,
         "POST",
-        { clientMessageId, text, attachments },
+        message,
       );
       reload();
     },

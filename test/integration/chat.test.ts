@@ -1100,3 +1100,46 @@ describe("public chat tool failures", () => {
     );
   });
 });
+
+it.each([
+  ["turn only", 100, "idle"],
+  ["simultaneous limits", 1, "limit_reached"],
+] as const)(
+  "handles %s when the turn token limit trips",
+  async (_, maxThreadGeneratedTokens, status) => {
+    const h = await harness(
+      [
+        {
+          kind: "tool-call",
+          toolName: "list_transactions",
+          arguments: {},
+          outputTokens: 3,
+        },
+        { kind: "text", text: "done" },
+      ],
+      { maxTotalGeneratedTokens: 2, maxThreadGeneratedTokens },
+    );
+    const thread = await h.chat.createThread({ profileId: h.profile.id });
+    await h.chat.sendMessage(thread.id, {
+      clientMessageId: "one",
+      text: "first",
+    });
+    expect((await waitIdle(h.store, thread.id)).status).toBe(status);
+    expect(listMessages(h.store, thread.id).at(-1)?.error).toBe(
+      "limit:max_generated_tokens",
+    );
+    const retry = h.chat.sendMessage(thread.id, {
+      clientMessageId: "two",
+      text: "second",
+    });
+    if (status === "limit_reached")
+      await expect(retry).rejects.toMatchObject({
+        code: "THREAD_LIMIT_REACHED",
+        statusCode: 409,
+      });
+    else {
+      await retry;
+      await waitIdle(h.store, thread.id);
+    }
+  },
+);

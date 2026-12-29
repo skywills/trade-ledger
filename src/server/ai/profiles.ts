@@ -564,10 +564,10 @@ export function readCompatibility(store: Store, id: Id): ProfileCompatibility {
   const row = store.db
     .prepare(
       `SELECT status, profile_revision, checked_at, duration_ms, result_json, error
-       FROM profile_checks WHERE profile_id = ?
+       FROM profile_checks WHERE profile_id = ? AND profile_revision = ?
        ORDER BY checked_at DESC, rowid DESC LIMIT 1`,
     )
-    .get(id) as
+    .get(id, profile.revision) as
     | {
         status: string;
         profile_revision: number;
@@ -578,7 +578,7 @@ export function readCompatibility(store: Store, id: Id): ProfileCompatibility {
       }
     | undefined;
 
-  if (row === undefined || row.profile_revision !== profile.revision) {
+  if (row === undefined) {
     return {
       status: "unchecked",
       reason: null,
