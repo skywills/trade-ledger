@@ -247,6 +247,7 @@ export const AnalyticsResponseSchema = ProvenanceSchema.extend({
   filters: AnalyticsQuerySchema,
   options: z.object({
     campaignName: z.string().optional(),
+    accounts: z.array(z.string()),
     currencies: z.array(z.string()),
     symbols: z.array(z.string()),
     underlyings: z.array(z.object({ key: z.string(), label: z.string() })),

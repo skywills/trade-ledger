@@ -1,5 +1,6 @@
 import type { Execution } from "../../shared/domain.js";
 import { AppError } from "../../shared/errors.js";
+import { groupBy } from "../../shared/group-by.js";
 import type { LifecycleProjection } from "../../shared/lifecycles.js";
 import { splitAmount } from "../strategies/allocation.js";
 import { Money, sum } from "./performance.js";
@@ -45,17 +46,22 @@ export function lifecycleSnapshot(
   };
 }
 
+export function indexLifecycleMembers(snapshot: AnalyticsSnapshot) {
+  return groupBy(
+    snapshot.projection?.lifecycles?.members ?? [],
+    (m) => m.allocation.executionKey,
+  );
+}
+
 /** Retain one source execution row while reporting only the selected economic slices. */
 export function lifecycleExecutions(
   snapshot: AnalyticsSnapshot,
   selectedIds: ReadonlySet<string>,
   executions: Execution[],
+  byExecution = indexLifecycleMembers(snapshot),
 ): Execution[] {
-  const members = snapshot.projection?.lifecycles?.members ?? [];
   return executions.map((execution) => {
-    const all = members.filter(
-      (member) => member.allocation.executionKey === execution.key,
-    );
+    const all = byExecution.get(execution.key) ?? [];
     const selected = all.filter((member) =>
       selectedIds.has(member.lifecycleId),
     );

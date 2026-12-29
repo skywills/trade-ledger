@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import { aggregateAnalytics } from "../../src/server/analytics/aggregate.js";
 import { serializeAnalyticsCsv } from "../../src/server/analytics/csv.js";
 import { selectAnalyticsDetails } from "../../src/server/analytics/details.js";
-import { campaignSummary } from "../../src/server/analytics/lifecycles.js";
+import {
+  campaignSummary,
+  lifecycleExecutions,
+} from "../../src/server/analytics/lifecycles.js";
 import {
   parseAnalyticsQuery,
   parseDetailQuery,
@@ -522,4 +525,51 @@ describe("lifecycle analytics", () => {
       brokerPnl: "100",
     });
   });
+});
+
+it("slices members in one pass, retaining exact amounts, unknowns, order and source evidence", () => {
+  const s = fixture();
+  const first = data(s).members[0];
+  if (!first) throw Error("Missing allocation");
+  const partial = execution({
+    key: "spread",
+    quantity: "3",
+    netCash: "3",
+    proceeds: "10",
+    commission: "-0.3",
+    sources: [{ importId: "source", rowNumber: 7 }],
+  });
+  const full = execution({ key: "stock" });
+  data(s).members.push({
+    ...first,
+    allocation: { ...first.allocation },
+    lifecycleId: "other",
+    quantity: "2",
+    netCash: "2",
+  });
+  first.brokerPnl = null;
+  let reads = 0;
+  for (const m of data(s).members) {
+    const key = m.allocation.executionKey;
+    Object.defineProperty(m.allocation, "executionKey", {
+      get() {
+        reads++;
+        return key;
+      },
+    });
+  }
+  const rows = lifecycleExecutions(s, new Set(["cycle"]), [full, partial]);
+  expect(rows).toEqual([
+    full,
+    {
+      ...partial,
+      quantity: "1",
+      netCash: "1",
+      proceeds: "3.333333333333333333",
+      commission: "-0.1",
+      brokerPnl: null,
+    },
+  ]);
+  expect(rows[0]).toBe(full);
+  expect(reads).toBeLessThanOrEqual(data(s).members.length);
 });

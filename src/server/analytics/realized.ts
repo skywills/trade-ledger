@@ -98,7 +98,12 @@ export function unresolvedRealizedExecutions(scope: AnalyticsScope) {
     (e) => keys.has(e.key) && inPeriod.has(e.key),
   );
   return [
-    ...lifecycleExecutions(scope.snapshot, ids, sources),
+    ...lifecycleExecutions(
+      scope.snapshot,
+      ids,
+      sources,
+      scope.lifecycleMembers,
+    ),
     ...unallocated(scope),
   ];
 }

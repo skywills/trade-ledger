@@ -262,3 +262,35 @@ describe("recorded realized P&L by current lifecycle status", () => {
     ).toThrow();
   });
 });
+
+it("reuses lifecycle membership when drilling filtered unresolved executions", () => {
+  const s = fixture();
+  const data = s.projection.lifecycles;
+  const open = data?.lifecycles[1];
+  if (!data || !open) throw Error("Missing lifecycle");
+  open.complete = false;
+  let reads = 0;
+  for (const member of data.members) {
+    const key = member.allocation.executionKey;
+    Object.defineProperty(member.allocation, "executionKey", {
+      get() {
+        reads++;
+        return key;
+      },
+    });
+  }
+  const result = selectAnalyticsDetails(
+    s,
+    parseDetailQuery({
+      ...january,
+      symbol: "A",
+      kind: "transactions",
+      scope: "realized-unresolved",
+    }),
+  );
+  expect(result.items).toMatchObject([
+    { key: "shared", quantity: "-1", brokerPnl: "10" },
+  ]);
+  // One read to adapt the projection, one to index the membership.
+  expect(reads).toBeLessThanOrEqual(data.members.length * 2);
+});

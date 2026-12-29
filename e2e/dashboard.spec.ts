@@ -1,7 +1,12 @@
 import { expect, test, type Page } from "./fixtures.js";
 import { createGate } from "./gate.js";
 import { aggregateAnalytics } from "../src/server/analytics/aggregate.js";
-import { performanceFixture } from "../test/fixtures/analytics.js";
+import { parseAnalyticsQuery } from "../src/server/analytics/query.js";
+import {
+  execution,
+  snapshot,
+  performanceFixture,
+} from "../test/fixtures/analytics.js";
 const data = aggregateAnalytics(performanceFixture(), {
   currency: "USD",
   basis: "broker",
@@ -831,4 +836,38 @@ test("explains a daily contribution to cumulative lifecycle results on screen an
       })
       .locator("svg .chart-scale"),
   ).toContainText("120");
+});
+
+test("account choices use snapshot currencies even during quiet months", async ({
+  page,
+}) => {
+  const s = snapshot();
+  s.ledger.executions = [
+    execution({ account: "A" }),
+    execution({ key: "b", account: "B", currency: "EUR" }),
+  ];
+  await page.route("**/api/analytics?*", (route) => {
+    const query = parseAnalyticsQuery(
+      Object.fromEntries(new URL(route.request().url()).searchParams),
+    );
+    return route.fulfill({ json: aggregateAnalytics(s, query) });
+  });
+  const path =
+    "/dashboard?unit=strategy&preset=custom&from=2027-01-01&to=2027-01-31";
+  await page.goto(path);
+  const account = page.getByRole("combobox", { name: "Account", exact: true });
+  const currency = page.getByLabel("Currency", { exact: true });
+  await expect(currency).toHaveValue("EUR");
+  await account.selectOption("A");
+  await expect(currency).toHaveValue("USD");
+  await expect(page).toHaveURL(/account=A/);
+  await expect(page.getByLabel("From", { exact: true })).toHaveValue(
+    "2027-01-01",
+  );
+  await page.goto(path + "&account=A&currency=EUR");
+  await expect(page.getByText(/Account A has no EUR activity/)).toBeVisible();
+  await expect(currency).toHaveValue("EUR");
+  await currency.selectOption("USD");
+  await expect(page.getByText(/Account A has no EUR activity/)).toHaveCount(0);
+  await expect(account).toHaveValue("A");
 });

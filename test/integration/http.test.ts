@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parse } from "csv-parse/sync";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../src/server/app.js";
@@ -766,4 +767,130 @@ describe("validated HTTP API", () => {
     const journal = await app.inject("/api/journal");
     expect((journal.json() as { buildId: string }).buildId).toBe(activeId);
   });
+});
+
+it("sorts exact transaction quantities before paging with ascending key ties", async () => {
+  const app = await createTestApp();
+  const quantities = [
+    "10",
+    "2.00",
+    "-2",
+    "0.25",
+    "9007199254740993",
+    "2",
+    "-10",
+    "9007199254740992",
+  ];
+  await uploadAndCommit(
+    app,
+    "quantities.csv",
+    buildExecutionTable(
+      quantities.map((Quantity, i) =>
+        executionRow({
+          ClientAccountID: "SIM",
+          AssetClass: "STK",
+          Symbol: `X${i}`,
+          CurrencyPrimary: "USD",
+          DateTime: "2026-09-03 10:00:00",
+          Quantity,
+          TradePrice: "1",
+          NetCash: "-1",
+          "Notes/Codes": "O",
+          TradeID: `Q${i}`,
+        }),
+      ),
+    ),
+  );
+  expect(await waitForTerminalJob(app, await startBuild(app))).toMatchObject({
+    status: "complete",
+  });
+  const all = (await app.inject("/api/transactions")).json().items as Array<{
+    key: string;
+    instrument: { symbol: string };
+  }>;
+  expect(all).toHaveLength(8);
+  const ties = all
+    .filter((e) => ["X1", "X5"].includes(e.instrument.symbol))
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .map((e) => e.instrument.symbol);
+  for (const [order, expected] of [
+    ["asc", ["X6", "X2", "X3", ...ties, "X0", "X7", "X4"]],
+    ["desc", ["X4", "X7", "X0", ...ties, "X3", "X2", "X6"]],
+  ] as const) {
+    const symbols = [];
+    for (let page = 1; page <= 8; page++) {
+      const response = await app.inject(
+        `/api/transactions?sort=quantity&order=${order}&pageSize=1&page=${page}`,
+      );
+      expect(response.statusCode).toBe(200);
+      symbols.push(response.json().items[0].instrument.symbol);
+    }
+    expect(symbols).toEqual(expected);
+  }
+});
+
+it("keeps transaction accounts consistent between snapshot options, HTTP details and CSV", async () => {
+  const app = await createTestApp();
+  await uploadAndCommit(
+    app,
+    "accounts.csv",
+    buildExecutionTable(
+      ["A", "B", "C"].map((ClientAccountID) =>
+        executionRow({
+          ClientAccountID,
+          AssetClass: "STK",
+          Symbol: "X",
+          CurrencyPrimary: ClientAccountID === "C" ? "EUR" : "USD",
+          DateTime: "2026-09-03 10:00:00",
+          Quantity: "1",
+          TradePrice: "1",
+          NetCash: "-1",
+          "Notes/Codes": "O",
+          TradeID: "shared",
+        }),
+      ),
+    ),
+  );
+  expect(await waitForTerminalJob(app, await startBuild(app))).toMatchObject({
+    status: "complete",
+  });
+  for (const unit of ["strategy", "lifecycle"]) {
+    const selected = (
+      await app.inject(`/api/analytics?unit=${unit}&account=A`)
+    ).json();
+    expect(selected).toMatchObject({
+      filters: { currency: "USD" },
+      options: { accounts: ["A", "B", "C"], currencies: ["USD"] },
+      transactions: { executions: 1 },
+    });
+    const filters = `unit=${unit}&currency=USD&expectedBuildId=${selected.buildId}`;
+    const detail = (
+      await app.inject(`/api/analytics/details?kind=transactions&${filters}`)
+    ).json();
+    const csv = await app.inject(
+      `/api/analytics/export?dataset=transactions&${filters}`,
+    );
+    expect(csv.statusCode).toBe(200);
+    const rows = parse(csv.body, { columns: true }) as Record<string, string>[];
+    expect(rows.map((row) => row.account).sort()).toEqual(["A", "B"]);
+    expect(
+      rows.map(({ key, account, sources }) => ({
+        key,
+        account,
+        sources: JSON.parse(sources ?? ""),
+      })),
+    ).toEqual(
+      detail.items.map(
+        ({
+          key,
+          account,
+          sources,
+        }: {
+          key: string;
+          account: string;
+          sources: unknown;
+        }) => ({ key, account, sources }),
+      ),
+    );
+  }
 });

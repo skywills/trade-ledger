@@ -1,5 +1,6 @@
 import { Decimal } from "decimal.js";
 import type { DailyPoint, PerformanceSummary } from "../../shared/analytics.js";
+import { groupBy } from "../../shared/group-by.js";
 import type { AnalyticsScope } from "./scope.js";
 import { selectedPnl } from "./scope.js";
 export const Money = Decimal.clone({
@@ -23,12 +24,13 @@ export function divide(
     : null;
 }
 export function dailySeries(scope: AnalyticsScope): DailyPoint[] {
-  const dates = [...new Set(scope.closed.map((s) => s.closeDate ?? ""))].sort();
+  const byDay = groupBy(scope.closed, (s) => s.closeDate ?? "");
+  const dates = [...byDay.keys()].sort();
   let running = new Money(0),
     peak = new Money(0);
   let seen = false;
   return dates.map((date) => {
-    const rows = scope.closed.filter((s) => s.closeDate === date);
+    const rows = byDay.get(date) ?? [];
     const values = rows.map((s) => selectedPnl(s, scope.query));
     const pnl = sum(values);
     const eligible = values.filter((v) => v !== null).length;
@@ -47,39 +49,46 @@ export function dailySeries(scope: AnalyticsScope): DailyPoint[] {
     };
   });
 }
-export function summarizePerformance(
-  scope: AnalyticsScope,
-): PerformanceSummary {
+export function closedStats(scope: Pick<AnalyticsScope, "query" | "closed">) {
   const values = scope.closed.map((s) => selectedPnl(s, scope.query));
   const eligible = values.filter((v): v is string => v !== null);
   const wins = eligible.filter((v) => new Money(v).gt(0)),
     losses = eligible.filter((v) => new Money(v).lt(0));
-  const pnl = sum(eligible),
-    grossProfit = sum(wins),
-    grossLoss = sum(losses);
-  return {
+  const summary = {
     closed: values.length,
     eligible: eligible.length,
     missing: values.length - eligible.length,
     wins: wins.length,
     losses: losses.length,
     breakeven: eligible.length - wins.length - losses.length,
+    pnl: sum(eligible),
+    winRatePct: divide(String(wins.length * 100), eligible.length),
+  };
+  return { summary, wins, losses };
+}
+export function summarizePerformance(
+  scope: AnalyticsScope,
+  daily = dailySeries(scope),
+): PerformanceSummary {
+  const { summary, wins, losses } = closedStats(scope);
+  const { pnl, winRatePct, ...counts } = summary;
+  const grossProfit = sum(wins),
+    grossLoss = sum(losses);
+  return {
+    ...counts,
     open: scope.currentOpen.filter((s) => s.status === "open").length,
     partiallyClosed: scope.currentOpen.filter(
       (s) => s.status === "partially_closed",
     ).length,
     pnl,
-    winRatePct: divide(String(wins.length * 100), eligible.length),
+    winRatePct,
     averageWin: divide(grossProfit, wins.length),
     averageLoss: divide(grossLoss, losses.length),
-    averagePnl: divide(pnl, eligible.length),
+    averagePnl: divide(pnl, summary.eligible),
     grossProfit,
     grossLoss,
-    maxDrawdown: eligible.length
-      ? dailySeries(scope).reduce(
-          (max, p) => Money.max(max, p.drawdown ?? 0).toFixed(),
-          "0",
-        )
+    maxDrawdown: summary.eligible
+      ? daily.reduce((max, p) => Money.max(max, p.drawdown ?? 0).toFixed(), "0")
       : null,
     profitFactor: losses.length
       ? {
