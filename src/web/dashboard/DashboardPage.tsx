@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   DetailQuerySchema,
   ExportQuerySchema,
@@ -44,12 +44,14 @@ function PositionControls({ children }: { children: ReactNode }) {
   );
 }
 
-export function DashboardPage({ view }: { view: DashboardView }) {
+export function DashboardPage({
+  view,
+  reportDrafts,
+}: {
+  view: DashboardView;
+  reportDrafts: Map<string, string>;
+}) {
   const { search } = useLocation();
-  const reportDrafts = useRef(new Map<string, string>());
-  useEffect(() => {
-    if (view !== "reports") reportDrafts.current.clear();
-  }, [view]);
   const state = readDashboardQuery(search, view, localToday());
   const remote = useAnalytics(state.query, !state.error);
   const data = remote.status === "ready" ? remote.data : null;
@@ -240,7 +242,7 @@ export function DashboardPage({ view }: { view: DashboardView }) {
                   onRefresh={remote.reload}
                 />
               ) : (
-                <Reports data={data} drafts={reportDrafts.current} />
+                <Reports data={data} drafts={reportDrafts} />
               )}
             </div>
           )}

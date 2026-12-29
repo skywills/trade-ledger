@@ -18,6 +18,7 @@ import { LEDGER_PARSER_VERSION } from "../../src/server/ledger/normalize.js";
 import { createBackup } from "../../src/server/maintenance/backup.js";
 import { restoreBackup } from "../../src/server/maintenance/restore.js";
 import { closeStore, openStore } from "../../src/server/storage/database.js";
+import { applyMigrations } from "../../src/server/storage/migrations.js";
 import { buildExecutionTable, executionRow } from "../fixtures/scenarios.js";
 import { createTestStore } from "../helpers/store.js";
 
@@ -221,4 +222,64 @@ it("does not guess a trading date from explicit UTC offsets crossing midnight", 
   expect(result.issues).toContainEqual(
     expect.objectContaining({ code: "invalid_datetime.DateTime" }),
   );
+});
+
+it("returns the original review on concurrent retries and keeps edited drafts distinct", async () => {
+  await add([row("A", "one", "1", "0")]);
+  const buildId = await build();
+  const save = (notes: string) =>
+    app.inject({
+      method: "POST",
+      url: "/api/insights/reviews",
+      payload: { buildId, filters: { currency: "USD" }, notes },
+    });
+  const [first, second] = await Promise.all([save("notes"), save("notes")]);
+  expect([first.statusCode, second.statusCode].sort()).toEqual([200, 201]);
+  expect(first.json()).toEqual(second.json());
+  expect((await save("notes ")).json()).toEqual(first.json());
+  expect((await save("edited")).statusCode).toBe(201);
+  expect((await app.inject("/api/insights/reviews")).json().total).toBe(2);
+});
+it("upgrades a populated v9 journal and its backup, retaining its active build and decision", async () => {
+  await add([row("A", "one", "1", "0")]);
+  await appendDecision(
+    t.store,
+    notesInput({ strategyId: "one", text: "retained" }),
+    0,
+  );
+  const id = await build();
+  // Migration 10 only adds report_reviews. Reconstruct the prior schema in this disposable fixture.
+  t.store.db.exec(
+    "DROP TABLE report_reviews; DELETE FROM schema_migrations WHERE version=10",
+  );
+  const archive = join(t.dataDir, "legacy.tar");
+  expect((await createBackup(t.store, archive)).schemaVersion).toBe(9);
+  const restored = join(t.dataDir, "legacy-copy");
+  await restoreBackup(archive, restored);
+  const copy = openStore(restored);
+  try {
+    for (const store of [t.store, copy]) {
+      applyMigrations(store.db);
+      applyMigrations(store.db);
+      expect(
+        store.db
+          .prepare("SELECT count(*) FROM schema_migrations WHERE version=10")
+          .pluck()
+          .get(),
+      ).toBe(1);
+      expect(
+        store.db.prepare("SELECT count(*) FROM report_reviews").pluck().get(),
+      ).toBe(0);
+      expect(activeProjection(store)).toMatchObject({
+        buildId: id,
+        projection: { watermark: 1 },
+      });
+      expect(
+        store.db.prepare("SELECT count(*) FROM imports").pluck().get(),
+      ).toBe(1);
+      expect(store.db.pragma("foreign_key_check")).toEqual([]);
+    }
+  } finally {
+    await closeStore(copy);
+  }
 });

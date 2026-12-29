@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { parsePageParams } from "../../shared/api.js";
 import { AppError } from "../../shared/errors.js";
@@ -92,11 +92,23 @@ export function registerInsightRoutes(app: FastifyInstance, store: Store) {
           409,
         );
       const scope = resolveScope(snapshot, input.data.filters);
+      // Canonical field order and the resolved scope give identical retries the
+      // same identity, even when two requests arrive before either is acknowledged.
+      const review = ReviewInput.parse({ ...input.data, filters: scope.query });
+      const id = createHash("sha256")
+        .update(JSON.stringify(review))
+        .digest("hex");
+      const prior = store.db
+        .prepare("SELECT review_json FROM report_reviews WHERE id=?")
+        .pluck()
+        .get(id);
+      if (typeof prior === "string")
+        return { created: false, item: SavedReview.parse(JSON.parse(prior)) };
       const { closed, pnl, missing } = summarizePerformance(scope);
       const item = SavedReview.parse({
-        id: randomUUID(),
+        id,
         savedAt: new Date().toISOString(),
-        review: { ...input.data, filters: scope.query },
+        review,
         closed,
         pnl,
         missing,
@@ -106,9 +118,9 @@ export function registerInsightRoutes(app: FastifyInstance, store: Store) {
           "INSERT INTO report_reviews(id,build_id,saved_at,review_json) VALUES(?,?,?,?)",
         )
         .run(item.id, snapshot.buildId, item.savedAt, JSON.stringify(item));
-      return item;
+      return { created: true, item };
     });
-    reply.code(201);
-    return saved;
+    reply.code(saved.created ? 201 : 200);
+    return saved.item;
   });
 }

@@ -26,7 +26,7 @@ function NotFound() {
  * Detail routes are keyed by their id so navigating from one entity to another
  * remounts the view instead of carrying over its local form state.
  */
-function renderRoute(pathname: string) {
+function renderRoute(pathname: string, reportDrafts: Map<string, string>) {
   const segments = pathname.split("/").filter((segment) => segment !== "");
   const first = segments[0];
   let second = segments[1];
@@ -49,7 +49,10 @@ function renderRoute(pathname: string) {
           second === "analysis" ||
           second === "open-positions" ||
           second === "reports") ? (
-        <DashboardPage view={second ?? "overview"} />
+        <DashboardPage
+          reportDrafts={reportDrafts}
+          view={second ?? "overview"}
+        />
       ) : (
         <NotFound />
       );
@@ -132,6 +135,11 @@ function NavLink({
 /** Application shell with the history-driven navigation and route switch. */
 export function App() {
   const { pathname } = useLocation();
+  const [reportDrafts] = useState(() => new Map<string, string>());
+  useEffect(() => {
+    if (!/^\/(dashboard\/reports|chat(?:\/.*)?)\/?$/.test(pathname))
+      reportDrafts.clear();
+  }, [pathname, reportDrafts]);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -199,7 +207,7 @@ export function App() {
         </nav>
       </header>
       <main id="main-content" className="app-main" ref={mainRef} tabIndex={-1}>
-        {renderRoute(pathname)}
+        {renderRoute(pathname, reportDrafts)}
       </main>
     </div>
   );

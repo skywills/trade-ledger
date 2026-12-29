@@ -112,7 +112,9 @@ export function ReviewNotebook({
   const [fields, setFields] = useState<typeof initial>(
     () => JSON.parse(drafts.get(key) ?? "null") ?? initial,
   );
-  const [message, setMessage] = useState("");
+  const revision = JSON.stringify([notes, fields]);
+  const [receipt, setReceipt] = useState({ revision: "", message: "" });
+  const setMessage = (message: string) => setReceipt({ revision, message });
   const [saving, setSaving] = useState(false);
   const [version, setVersion] = useState(0);
   function update(name: keyof typeof fields, value: string) {
@@ -206,7 +208,9 @@ export function ReviewNotebook({
           }}
         />
       </p>
-      <p role="status">{message}</p>
+      <p role="status">
+        {receipt.revision === revision ? receipt.message : ""}
+      </p>
       <History key={version} />
     </div>
   );

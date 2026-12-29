@@ -60,6 +60,13 @@ test("compares builds, checks quality and retrieves saved reports after reload",
   await page.getByLabel("Trade thesis").fill("Spread entry");
   await page.getByRole("button", { name: "Save review" }).click();
   await expect(page.getByText("Review saved.")).toBeVisible();
+  await page.getByLabel("Unsaved review notes").fill("New draft");
+  await expect(page.getByText("Review saved.")).toHaveCount(0);
+  await page.getByRole("button",{name:"Draft report question"}).click();
+  await expect(page).toHaveURL(/\/chat$/);
+  await page.goBack();
+  await expect(page.getByLabel("Unsaved review notes")).toHaveValue("New draft");
+  await expect(page.getByLabel("Trade thesis")).toHaveValue("Spread entry");
   await page.reload();
   await page.getByText(/Saved reviews \(1\)/).click();
   await expect(page.getByText("Watch the exit")).toBeVisible();
