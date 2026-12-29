@@ -21,7 +21,7 @@ Each read measurement is a single request in the order shown, with no warm-up an
 
 The browser requests `GET /api/lifecycles?page=1`. Supply `pageSize` from 1 to 100 (default 25). Page numbers start at 1 and rows are ordered by lifecycle ID. Use `items` for the visible table and `total` for the full count. Pass the returned `buildId` as `expectedBuildId` on later requests. HTTP 409 indicates a changed build.
 
-The nested `lifecycles` field on a paged response carries supporting data for global campaigns, suggestions and issues. It can include off-page owners. Builds without issues or suggestions use SQL count and page queries, avoiding full ledger and membership reads. Other builds still load the snapshot to resolve cross-page evidence. A large review queue or campaign list can increase the payload.
+The nested `lifecycles` field on a paged response carries supporting data for global campaigns, suggestions and issues. It can include off-page owners. Builds without issues or suggestions use SQL count and page queries, avoiding full ledger and membership reads. Other builds load the lifecycle projection and fetch only the execution heads needed for connections. The server still reads the full lifecycle membership to resolve cross-page evidence. A large review queue or campaign list can increase the payload.
 
 Omit all selectors to retain the full projection for existing clients. The UI uses separate selectors for connection actions (`scope=connections`), issue attribution (`scope=review`), strategy links (`strategyId`) and membership editing (`relatedId`). Use one selector at a time. Full lifecycle details remain available at `/api/lifecycles/:id`.
 
@@ -65,3 +65,11 @@ The same synthetic inputs were run again with per-close exposure reuse and the f
 | Earlier full lifecycle response (bytes) | 34,617,569 | 69,262,572 |
 
 An intermediate 100k run that paged rows after loading the entire journal took 3,865 ms to return the same 14,870 bytes. Its rebuild took 102,872 ms. Tests and benchmark processes overlapped on this host. The timings are observations under variable load, and differences between rebuilds span multiple optimizations. The page measurements exclude other API calls, including the detail view. Journals with many pending connections or warnings still need separate measurements.
+
+## Regression checks
+
+Run `npm run test:performance` for a disposable 5,000-execution, single-fill journal. CI checks the build, review count, detail totals, exports and analytics. This fixture has no pending connections or issues. The first 25 lifecycle rows must fit within 32 KiB and contain no unrelated membership evidence. This size budget applies only to these generated rows. Elapsed times are recorded for comparison across runs.
+
+The Vitest suite exercises a separate 10,000-issue queue. Its 100-row response must stay below 32,000 bytes without querying unrelated strategy, lifecycle member or transaction revision tables. Further tests count member and timestamp reads for 256 synthetic call groups. Comparable timestamps use stable sorting. Uncertain chronology keeps the more expensive partial-order path.
+
+The UI sends `issuePage` alongside lifecycle `page` to select 25 non-connection issues independently. The response includes `issueTotal` on builds with review evidence. The Review screen supplies `reviewPage` with `scope=review` to resolve only the owners for its 100 grouped issues in default key order. Pending connections remain available across issue pages. Expanding connection groups controls how many sections render at once. All pending plans are still transferred to preserve dependencies and batch checks.

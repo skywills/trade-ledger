@@ -46,9 +46,9 @@ in the estimated warning tier.
 
 ## Lifecycle pages and P&L differences
 
-**Lifecycles** shows 25 rows per page. Next and Previous keep the active build ID in the URL. If another build becomes active, choose **Retry** to return to the first page of current results. Pending connections, issues and campaigns can refer to cycles outside the visible page.
+**Lifecycles** shows 25 rows per page. Next and Previous keep the active build ID in the URL. If another build becomes active, choose **Retry** to return to the first page of current results. Review issues have independent 25-row pages. Pending connections, issues and campaigns can refer to cycles outside the visible trade page. Use **Show more connection groups** to reveal another ten groups without separating fills for a single underlying.
 
-Open **Review → Journal quality → P&L differences** to inspect the exact reconstructed amount minus broker P&L. When a strategy and lifecycle have the same allocation evidence and amounts, one finding links to both. Expand **Allocated fills** to inspect the account, date, symbol, signed quantity, allocated cash and original import rows. A split fill represents part of a source execution. Older warnings without retained evidence remain visible. These diagnostics do not change the journal or determine which amount is correct.
+Open **Review → Journal quality → P&L differences** to inspect the exact reconstructed amount minus broker P&L. When a strategy and lifecycle have the same allocation evidence and amounts, one finding links to both. Expand **Allocated fills** to inspect the account, date, symbol, signed quantity, allocated cash and original import rows. A split fill represents part of a source execution. For whole option closes, the closing row check subtracts reported FIFO P&L from net cash plus signed cost basis. This isolates differences already present in a single row. Older warnings without retained evidence remain visible. These diagnostics do not change the journal or determine which amount is correct.
 
 See [lifecycle API scope and performance](docs/large-benchmark.md#lifecycle-pages) for request parameters and measurement limits.
 
@@ -334,6 +334,7 @@ fix data-directory permissions and repeat reset to finish removing the files.
 npm ci
 npm run check:all      # Biome + typecheck
 npm test               # vitest (unit + integration)
+npm run test:performance  # 5,000 synthetic executions in a disposable journal
 npm run test:coverage  # whole-source V8 coverage reports in coverage/
 npm run build          # server tsc + migrations + vite frontend
 npm run test:build-smoke # build + compiled-server migration smoke
@@ -350,6 +351,6 @@ first. No release tooling is required.
 
 Coverage includes all TypeScript source, including files not imported by unit or
 integration tests. Open `coverage/index.html` for the report; Playwright execution
-is not included. The latest measured line coverage is 71.20% overall (89.82% for
-server source), so the 80% whole-source target remains open. CI reports coverage
-without enforcing a lower replacement threshold.
+is not included. CI enforces 80% whole-source line coverage and runs the
+[synthetic performance checks](docs/large-benchmark.md#regression-checks).
+See the [release notes](docs/release-candidate.md) for upgrade and rollback steps.
