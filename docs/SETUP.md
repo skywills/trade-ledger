@@ -168,6 +168,13 @@ than opening the store.
    Multiplier, LevelOfDetail, OpenDateTime, PositionActionID, TimeZone,
    OrigOrderID, OrigTradeID, RelatedTradeID, ClosePrice, Open/CloseIndicator`.
 
+   Use a report-local timestamp such as `2026-09-03 10:00:00`,
+   `2026-09-03T10:00:00` or `20260903;100000` and supply the report timezone
+   separately. The importer preserves wall-clock dates. It quarantines explicit
+   offsets and UTC suffixes such as `+02:00` and `Z` because converting them
+   could move a fill across trading dates. Export local timestamps from the
+   broker instead of stripping the offset from a converted timestamp.
+
    `Open/CloseIndicator` (`O`, `C`, or `C;O`) tells the journal whether a trade
    opens or closes a position; `Notes/Codes` takes precedence when it carries an
    `O`/`C` code. A row with no broker ids but an indicator is still imported as
@@ -280,6 +287,21 @@ Or use the CLI (it takes the data-directory lock, so stop the server first):
 ```bash
 npm run backup -- --output ./backup.tar --data-dir ./data
 ```
+
+**Check an archive** with **Verify backup** or the command below. Allow temporary
+space for an extracted copy. This checks SQLite integrity, the schema, decision
+watermark, file checksums and the original digest recorded for every committed
+import. A missing or changed original blocks backup creation and restore.
+Keep the previous good archive until you have verified the replacement.
+
+```bash
+npm run verify -- --archive ./backup.tar
+```
+
+The production image supplies the same three npm commands using the compiled
+CLI. For a restore drill, use a separate empty data directory or volume.
+After restore, upload any staged CSV again if its bytes were absent from the
+backup. Saved report reviews are part of the database snapshot.
 
 **Restore is offline only.** It takes the data-directory lock for the whole
 restore, so it refuses to run while an instance holds it and a server cannot

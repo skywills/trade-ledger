@@ -362,6 +362,10 @@ function ImportForm({ listPage }: { listPage: number }) {
             {result}
           </p>
           <Link to="/journal">See your strategies →</Link>
+          {" · "}
+          <Link to="/maintenance?compare=previous">
+            Compare retained builds
+          </Link>
         </div>
       ) : null}
 

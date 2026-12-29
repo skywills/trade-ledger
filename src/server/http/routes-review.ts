@@ -12,6 +12,7 @@ import { selectDecisionHistory } from "../decisions/history.js";
 import { appendDecision, decisionWatermark } from "../decisions/service.js";
 import { groupReviewIssues } from "../review/group-issues.js";
 import type { Store } from "../storage/database.js";
+import { registerInsightRoutes } from "./routes-insights.js";
 
 function readExpectedWatermark(store: Store, body: unknown): number {
   if (typeof body !== "object" || body === null)
@@ -37,6 +38,7 @@ export async function registerReviewRoutes(
   app: FastifyInstance,
   store: Store,
 ): Promise<void> {
+  registerInsightRoutes(app, store);
   app.get("/api/review", async (request) => {
     const params = parsePageParams(request.query);
     const sort = parseSortSpec(

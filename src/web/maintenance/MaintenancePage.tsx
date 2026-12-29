@@ -14,6 +14,7 @@ import {
   useJson,
 } from "../api.js";
 import { BuildBadge, ErrorPanel } from "../components.js";
+import { BuildComparison } from "../insights/Compare.js";
 import { BackupsPanel } from "./BackupsPanel.js";
 import { ModelsPanel } from "./ModelsPanel.js";
 import { ResetJournal } from "./ResetJournal.js";
@@ -170,6 +171,7 @@ export function MaintenancePage() {
           </p>
         ) : null}
       </section>
+      {retained.data && <BuildComparison builds={retained.data.builds} />}
       <section className="card">
         <h3>Rollback</h3>
         <p className="muted">

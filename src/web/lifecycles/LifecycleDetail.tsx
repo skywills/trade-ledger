@@ -7,6 +7,7 @@ import type {
 import { formatMoney } from "../../shared/money.js";
 import { useJobSignal, useJson } from "../api.js";
 import { BuildBadge, ErrorPanel, Loading, TableScroll } from "../components.js";
+import { AgentDraft } from "../insights/AgentDraft.js";
 import { Link, navigate, useLocation } from "../navigation.js";
 import {
   LifecycleDetailSchema,
@@ -321,6 +322,11 @@ export function LifecycleDetail({ id }: { id: string }) {
           ))}
         </section>
       </div>
+      <AgentDraft
+        question="Explain the lifecycle P&L from the allocated cash and broker amounts. Identify estimates, missing values and relevant import rows."
+        context={{ buildId: d.buildId, lifecycle: l, members: d.members }}
+        label="Draft lifecycle P&L question"
+      />
       <h3>Full event timeline</h3>
       <p>Cash below is the portion belonging to this lifecycle.</p>
       <TableScroll label="Lifecycle timeline">

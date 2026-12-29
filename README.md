@@ -17,11 +17,20 @@ Open **Dashboard** for three views:
 
 - **Overview** (`/dashboard`): realized P&L, win rate, closed/current-open counts, cumulative/monthly trends, strategy and underlying attribution, and recent trades.
 - **Analysis** (`/dashboard/analysis`): performance and transaction sections, exact symbol/underlying/type/asset-class filters, outcome/group drill-downs, and paginated source-linked records.
-- **Reports** (`/dashboard/reports`): period reviews, data-quality notes, unsaved review notes, and browser Print / Save as PDF.
+- **Reports** (`/dashboard/reports`): period reviews, data-quality notes, saved reviews and draft notes, and browser Print / Save as PDF.
 
 Choose one currency and either broker-reported or reconstructed P&L. Closed-trade performance uses the strategy close date; transaction activity uses execution dates. Current-open counts describe the active build, even when viewing an older period. Missing amounts remain unavailable and coverage is shown. Fees/credits retain their signs and are not subtracted again from P&L. Cumulative P&L and realized drawdown are closed-trade measures, not account equity or unrealized valuation.
 
-Filters are preserved in the URL. CSV exports cover the full selected scope rather than the visible page and retain exact decimal values and build/ledger provenance. If the active build changes during a drill-down/export, refresh analytics before continuing. Reports default to the current month unless an explicit period is supplied. Review notes are local to the report view, unsaved, and included in print.
+Filters are preserved in the URL. CSV exports cover the full selected scope rather than the visible page and retain exact decimal values and build/ledger provenance. If the active build changes during a drill-down/export, refresh analytics before continuing. Reports default to the current month unless an explicit period is supplied. Draft notes are included in print. Choose **Save review** to retain a copy in the journal. See [account selection and export columns](docs/analytics.md).
+
+## Reviewing changes
+
+- **Maintenance → Compare builds** shows a retained build alongside the active build. Totals cover all dates, grouped by account and currency. Open an execution to see the old and new allocation slices and source rows. The comparison leaves the active build unchanged. Decisions between the two watermarks are listed separately.
+- **Review → Journal quality** lists build issues, quarantines, incomplete lifecycles, estimates, basis reconciliation, missing broker amounts and overlapping imports. The same execution can have multiple sources. Check the linked rows before treating overlap as duplication.
+- **Dashboard → Reports** supports daily, Monday–Sunday weekly, monthly and custom periods. Save notes, a thesis, an exit rationale, a mistake category, a discipline rating and tags. Each save creates a dated snapshot with the build, scope, closed count, P&L and missing count. **Saved reviews** shows history across scopes. Reopening a scope uses the current build. Leaving Reports discards unsaved drafts.
+- **Draft question** buttons prepare editable Agent messages from comparisons, reports, reviews, quality findings and lifecycle details. Review the included evidence before sending. Long excerpts are marked when truncated. A verified default model is required to send. Existing cloud consent and action approvals still apply.
+
+The first startup upgrades the journal to SQLite schema 10. Create a backup before upgrading if you may need to run an older application version. Saved reviews are included in the database backup and removed when you reset journal data.
 
 The estimated broker-P&L count links to the affected completed lifecycles or
 strategy components. Lifecycle timelines show allocated broker amounts and their
@@ -274,13 +283,14 @@ the store.
   npm run restore -- --archive backup.tar --data-dir /data
   ```
 
+- Use **Verify backup** beside an archive or run `npm run verify -- --archive backup.tar`. Verification checks the database, original file digests and decision watermark in a temporary directory. It leaves the live journal untouched. Maintenance shows the last successful restore on this destination separately.
 - After restore, reconfigure credentials: secrets are never stored in a backup.
 
 ## Reset journal data and reuse model settings
 
 In **Maintenance → Reset journal data**, review the counts, type `RESET`, and
 choose **Confirm reset**. This permanently clears imports, staged uploads,
-accounts, derived trades/builds, review decisions, analysis runs, conversations,
+accounts, derived trades/builds, saved reviews, review decisions, analysis runs, conversations,
 original CSV files, transcripts and job history. Model profiles, their current
 compatibility checks/default selection, and existing backup archives are kept.
 Create and download a backup first if you may need the journal again. Reset

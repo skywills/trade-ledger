@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { AnalyticsResponse } from "../../shared/analytics.js";
 import { formatMoney } from "../../shared/money.js";
+import { ReviewNotebook } from "../insights/ReviewNotebook.js";
 import { Link } from "../navigation.js";
 import { Overview } from "./Overview.js";
 export function Reports({
@@ -205,6 +206,7 @@ export function Reports({
           Unsaved review notes
           <textarea
             rows={5}
+            maxLength={10000}
             value={notes}
             onChange={(e) => {
               drafts.set(scope, e.target.value);
@@ -215,8 +217,16 @@ export function Reports({
         </label>
         <p className="dashboard-muted dashboard-notes-help">
           A separate draft is kept for each report scope until you leave
-          Reports. The current draft is included when you print.
+          Reports. Print includes your draft notes. Save a review to keep a
+          dated copy in this journal.
         </p>
+        <ReviewNotebook
+          key={scope}
+          data={data}
+          notes={notes}
+          drafts={drafts}
+          scope={scope}
+        />
         <div className="dashboard-print-notes" data-testid="report-print-notes">
           {notes || "No review notes entered."}
         </div>

@@ -9,6 +9,7 @@ import {
   pageNumber,
   TableScroll,
 } from "../components.js";
+import { QualityPanel } from "../insights/Quality.js";
 import { LifecycleListSchema } from "../lifecycles/api.js";
 import {
   ConnectionQueue,
@@ -74,6 +75,7 @@ function ReviewQueue() {
   return (
     <section>
       <h2>Review</h2>
+      <QualityPanel key={remote.data?.buildId} />
       {remote.data && (
         <BuildBadge buildId={remote.data.buildId} stale={remote.data.stale} />
       )}

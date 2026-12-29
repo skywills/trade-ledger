@@ -558,7 +558,7 @@ describe("proposal acceptance and rejection", () => {
         JSON.stringify([decision.id]),
         run.id,
       );
-    store.db.prepare("DELETE FROM schema_migrations WHERE version=9").run();
+    store.db.prepare("DELETE FROM schema_migrations WHERE version>=9").run();
     applyMigrations(store.db);
     expect(
       readRun(store, run.id)?.proposals.map((p) => [
