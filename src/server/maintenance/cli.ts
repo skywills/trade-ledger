@@ -1,12 +1,13 @@
 import { AppError } from "../../shared/errors.js";
 import { closeStore, openStore } from "../storage/database.js";
 import { createBackup } from "./backup.js";
-import { acquireDataDirLock } from "./lock.js";
-import { restoreBackup } from "./restore.js";
+import { acquireDataDirLock, assertNoIncompleteRestore } from "./lock.js";
+import { restoreBackup, verifyBackup } from "./restore.js";
 
 const USAGE = [
   "Usage:",
   "  npm run backup  -- --output <path> [--data-dir <path>]",
+  "  npm run verify -- --archive <path>",
   "  npm run restore -- --archive <path> --data-dir <path>",
 ].join("\n");
 
@@ -48,6 +49,7 @@ async function runBackup(args: string[]): Promise<void> {
   // server already holds it, so it is never a competing live writer.
   const lock = acquireDataDirLock(dataDir);
   try {
+    assertNoIncompleteRestore(dataDir);
     const store = openStore(dataDir);
     try {
       await createBackup(store, output);
@@ -81,6 +83,12 @@ async function main(): Promise<void> {
     case "backup":
       await runBackup(rest);
       return;
+    case "verify": {
+      const archive = parseFlags(rest).get("archive");
+      if (!archive) throw new AppError("INVALID_INPUT", USAGE, 400);
+      process.stdout.write(`${JSON.stringify(await verifyBackup(archive))}\n`);
+      return;
+    }
     case "restore":
       await runRestore(rest);
       return;

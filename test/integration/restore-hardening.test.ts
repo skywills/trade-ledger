@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -33,7 +33,10 @@ import {
   OWNER_DB_FILENAME,
   RESTORE_MARKER_FILENAME,
 } from "../../src/server/maintenance/lock.js";
-import { restoreBackup } from "../../src/server/maintenance/restore.js";
+import {
+  restoreBackup,
+  verifyBackup,
+} from "../../src/server/maintenance/restore.js";
 import { closeStore, openStore } from "../../src/server/storage/database.js";
 import { CURRENT_SCHEMA_VERSION } from "../../src/server/storage/migrations.js";
 import { fixtures } from "../fixtures/scenarios.js";
@@ -447,5 +450,84 @@ describe("restore hardening (R03)", () => {
     const target = makeExistingTarget();
     await restoreBackup(archive, target);
     expect(existsSync(join(target, RESTORE_MARKER_FILENAME))).toBe(false);
+  });
+});
+
+it("rejects a checksummed archive inconsistent with its committed import", async () => {
+  const archive = await makeArchive();
+  let id = "";
+  const altered = await repack(archive, (dir) => {
+    const db = new Database(join(dir, "journal.sqlite"));
+    try {
+      id = db.prepare("SELECT id FROM imports").pluck().get() as string;
+    } finally {
+      db.close();
+    }
+    const path = join(dir, "manifest.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8")) as ManifestShape;
+    const original = manifest.files.find((file) =>
+      file.path.startsWith("originals/"),
+    );
+    if (!original) throw new Error("Missing fixture original");
+    const bytes = Buffer.from("altered");
+    writeFileSync(join(dir, original.path), bytes);
+    original.sha256 = createHash("sha256").update(bytes).digest("hex");
+    original.size = bytes.length;
+    writeFileSync(path, JSON.stringify({ ...manifest, originals: [original] }));
+  });
+  const target = makeExistingTarget();
+  const mismatch = {
+    code: "BACKUP_INVALID",
+    message: expect.stringContaining(id),
+  };
+  await expect(verifyBackup(altered)).rejects.toMatchObject(mismatch);
+  await expect(restoreBackup(altered, target)).rejects.toMatchObject(mismatch);
+  expect(readFileSync(join(target, "keep-marker.txt"), "utf8")).toBe("keep");
+});
+
+it("blocks CLI backup until an interrupted restore is recovered", () => {
+  const dir = trackTemp("interrupted-");
+  const marker = join(dir, RESTORE_MARKER_FILENAME);
+  const archive = join(dir, "backup.tar");
+  writeFileSync(marker, ".pre-restore-example");
+  const run = () =>
+    spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "src/server/maintenance/cli.ts",
+        "backup",
+        "--data-dir",
+        dir,
+        "--output",
+        archive,
+      ],
+      { encoding: "utf8" },
+    );
+  const blocked = run();
+  expect(blocked.status).toBe(1);
+  expect(blocked.stderr).toMatch(/interrupted/);
+  expect(existsSync(join(dir, "journal.sqlite"))).toBe(false);
+  expect(existsSync(archive)).toBe(false);
+  expect(readFileSync(marker, "utf8")).toBe(".pre-restore-example");
+  rmSync(marker);
+  expect(run().status).toBe(0);
+  const verified = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "src/server/maintenance/cli.ts",
+      "verify",
+      "--archive",
+      archive,
+    ],
+    { encoding: "utf8" },
+  );
+  expect(verified.status).toBe(0);
+  expect(JSON.parse(verified.stdout)).toMatchObject({
+    importCount: 0,
+    decisionWatermark: 0,
   });
 });

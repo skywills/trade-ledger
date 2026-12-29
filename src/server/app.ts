@@ -31,6 +31,7 @@ import { registerModelRoutes } from "./http/routes-models.js";
 import { registerReviewRoutes } from "./http/routes-review.js";
 import { recoverImportFiles } from "./imports/service.js";
 import { JobService } from "./jobs/service.js";
+import { drainBackups } from "./maintenance/backup-job.js";
 import {
   acquireDataDirLock,
   assertNoIncompleteRestore,
@@ -201,6 +202,7 @@ export async function createApp(
     app.addHook("onClose", async () => {
       clearInterval(sweep);
       await chat.close();
+      await drainBackups(store);
       await closeStore(store);
       lock.release();
     });

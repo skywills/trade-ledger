@@ -5,6 +5,7 @@ import type { FastifyInstance } from "fastify";
 import { AppError } from "../../shared/errors.js";
 import type { JobService } from "../jobs/service.js";
 import { startBackupJob } from "../maintenance/backup-job.js";
+import { lastRestoredAt, verifyBackup } from "../maintenance/restore.js";
 import type { Store } from "../storage/database.js";
 
 const RESTORE_INSTRUCTIONS = [
@@ -66,6 +67,7 @@ export async function registerMaintenanceRoutes(
     unverifiedArchives.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return {
       latest,
+      lastRestoredAt: lastRestoredAt(store.dataDir),
       archives: archives.slice(0, 20),
       unverifiedArchives: unverifiedArchives.slice(0, 20),
     };
@@ -77,8 +79,7 @@ export async function registerMaintenanceRoutes(
     return { jobId };
   });
 
-  app.get("/api/maintenance/backups/:id/download", async (request, reply) => {
-    const { id } = request.params as { id: string };
+  function archivePath(id: string): string {
     if (!/^[0-9a-fA-F-]{1,64}$/.test(id)) {
       throw new AppError("BACKUP_NOT_FOUND", "No such backup.", 404);
     }
@@ -86,6 +87,17 @@ export async function registerMaintenanceRoutes(
     if (!existsSync(filePath)) {
       throw new AppError("BACKUP_NOT_FOUND", "No such backup.", 404);
     }
+    return filePath;
+  }
+
+  app.get("/api/maintenance/backups/:id/verify", async (request) => {
+    const { id } = request.params as { id: string };
+    return verifyBackup(archivePath(id));
+  });
+
+  app.get("/api/maintenance/backups/:id/download", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const filePath = archivePath(id);
     reply.header("content-type", "application/octet-stream");
     reply.header(
       "content-disposition",
