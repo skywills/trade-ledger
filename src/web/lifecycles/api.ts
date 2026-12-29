@@ -73,6 +73,10 @@ const Provenance = {
   rebuildRequired: z.boolean(),
 };
 export const LifecycleListSchema = z.object({
+  items: z.array(LifecycleSchema).optional(),
+  page: z.number().optional(),
+  pageSize: z.number().optional(),
+  total: z.number().optional(),
   connectionExecutions: z.array(ExecutionSchema).default([]),
   ...Provenance,
   lifecycles: z

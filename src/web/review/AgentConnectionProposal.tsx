@@ -39,7 +39,10 @@ function GuidedAgentConnectionProposal({
   setOpen: (open: boolean) => void;
   children: ReactNode;
 }) {
-  const remote = useJson("/api/lifecycles", LifecycleListSchema);
+  const remote = useJson(
+    `/api/lifecycles?scope=connections`,
+    LifecycleListSchema,
+  );
   const data = remote.data;
   const projection = data?.lifecycles;
   if (remote.status === "loading")

@@ -49,7 +49,10 @@ export function LifecycleDetail({ id }: { id: string }) {
   const expected = new URLSearchParams(search).get("expectedBuildId");
   const path = `/api/lifecycles/${encodeURIComponent(id)}${expected ? `?expectedBuildId=${encodeURIComponent(expected)}` : ""}`;
   const remote = useJson(path, LifecycleDetailSchema);
-  const all = useJson("/api/lifecycles", LifecycleListSchema);
+  const all = useJson(
+    `/api/lifecycles?relatedId=${encodeURIComponent(id)}`,
+    LifecycleListSchema,
+  );
   const [busy, setBusy] = useState(false);
   const [supersedesId, setSupersedesId] = useState("");
   const [error, setError] = useState<string | null>(null);

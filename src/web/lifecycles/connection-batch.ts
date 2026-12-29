@@ -208,7 +208,7 @@ const connectionRequestOptions = (signal?: AbortSignal): RequestOptions => ({
 const batchIO: BatchIO = {
   load: (signal) =>
     request(
-      "/api/lifecycles",
+      `/api/lifecycles?scope=connections`,
       LifecycleListSchema,
       connectionRequestOptions(signal),
     ),

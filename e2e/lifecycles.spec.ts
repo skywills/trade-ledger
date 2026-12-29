@@ -955,3 +955,67 @@ test("legacy lifecycle issues identify the exact source allocation or retained d
     issues.getByRole("link", { name: /decision-two/ }),
   ).toHaveAttribute("href", "/review?decisionId=decision-two");
 });
+
+test("lifecycle pages keep the build pinned and recover when it changes", async ({
+  page,
+}) => {
+  const items = Array.from({ length: 26 }, (_, i) => ({
+    ...lifecycle,
+    id: "l" + i,
+    description: "Holding " + (i + 1),
+  }));
+  let buildId = "b1";
+  await page.route("**/api/lifecycles?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (
+      params.has("expectedBuildId") &&
+      params.get("expectedBuildId") !== buildId
+    )
+      return route.fulfill({
+        status: 409,
+        json: {
+          code: "ANALYTICS_BUILD_CHANGED",
+          message: "Refresh this build",
+        },
+      });
+    const n = Number(params.get("page"));
+    return route.fulfill({
+      json: {
+        buildId,
+        ledgerId: "ledger",
+        stale: false,
+        generatedAt: "2026-10-18T00:00:00Z",
+        watermark: 0,
+        rebuildRequired: false,
+        page: n,
+        pageSize: 25,
+        total: items.length,
+        items: items.slice(25 * (n - 1), 25 * n),
+        lifecycles: {
+          version: 1,
+          lifecycles: [],
+          members: [],
+          campaigns: [],
+          suggestions: [],
+          issues: [],
+          valuations: [],
+        },
+      },
+    });
+  });
+  await page.goto("/lifecycles");
+  const table = page.getByRole("table", { name: "Trade lifecycles" });
+  await expect(table.getByRole("link")).toHaveCount(25);
+  await page.getByRole("link", { name: "Next", exact: true }).click();
+  await expect(page).toHaveURL(/page=2&expectedBuildId=b1/);
+  await expect(table.getByRole("link")).toHaveCount(1);
+  await expect(table.getByRole("link")).toHaveAttribute(
+    "href",
+    "/lifecycles/l25?expectedBuildId=b1",
+  );
+  buildId = "b2";
+  await page.getByRole("link", { name: "Previous" }).click();
+  await expect(page.getByText("Refresh this build")).toBeVisible();
+  await page.getByRole("button", { name: /retry/i }).click();
+  await expect(table.getByRole("link")).toHaveCount(25);
+});

@@ -17,7 +17,7 @@ import {
 import { type AnalyticsScope, resolveScope, selectedPnl } from "./scope.js";
 import type { AnalyticsSnapshot } from "./snapshot.js";
 export function checkBuild(
-  snapshot: AnalyticsSnapshot,
+  snapshot: Pick<AnalyticsSnapshot, "buildId">,
   expected?: string,
 ): void {
   if (expected && snapshot.buildId !== expected)

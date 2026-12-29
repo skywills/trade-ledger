@@ -132,12 +132,13 @@ async function run(dataDir: string) {
     const transactions = (await get("transactions")).json();
     assert.equal(transactions.total, count);
     assert(transactions.buildId && !transactions.stale);
-    for (const path of ["journal", "lifecycles"]) {
+    for (const path of ["journal", "lifecycles?page=1"]) {
       const page = (await get(path)).json();
-      assert.equal(
-        page.total ?? page.lifecycles.lifecycles.length,
-        count / groupSize,
-      );
+      if (path.startsWith("lifecycles")) {
+        assert.equal(page.items.length, Math.min(25, count / groupSize));
+        assert.equal(page.lifecycles.members.length, 0);
+      }
+      assert.equal(page.total, count / groupSize);
       assert.equal(page.buildId, transactions.buildId);
     }
     const units = ["strategy", "lifecycle"];

@@ -83,22 +83,21 @@ it("shows a complete, reviewable group on a share lifecycle acquired between cal
     (path) =>
       ({
         status: "ready",
-        data:
-          path === "/api/lifecycles"
-            ? {
-                ...provenance,
-                lifecycles: p,
-                connectionExecutions: ledger.executions,
-              }
-            : {
-                ...provenance,
-                lifecycle,
-                members: p.members.filter((m) => m.lifecycleId === id),
-                executions: ledger.executions,
-                suggestions: local,
-                valuation: null,
-                campaigns: [],
-              },
+        data: path?.startsWith("/api/lifecycles?relatedId=")
+          ? {
+              ...provenance,
+              lifecycles: p,
+              connectionExecutions: ledger.executions,
+            }
+          : {
+              ...provenance,
+              lifecycle,
+              members: p.members.filter((m) => m.lifecycleId === id),
+              executions: ledger.executions,
+              suggestions: local,
+              valuation: null,
+              campaigns: [],
+            },
         error: null,
         reload: vi.fn(),
       }) as ReturnType<typeof useJson>,

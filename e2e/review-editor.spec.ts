@@ -228,7 +228,7 @@ test("review displays grouped owners, exact differences, and seeds all raw keys"
   await page.route("**/api/review?*", (route) =>
     route.fulfill({ json: envelope(entries) }),
   );
-  await page.route("**/api/lifecycles", (route) =>
+  await page.route("**/api/lifecycles?*", (route) =>
     route.fulfill({
       json: {
         buildId: "build-1",
@@ -342,7 +342,7 @@ test("review falls back to owner IDs across builds and labels unattributed issue
       ]),
     }),
   );
-  await page.route("**/api/lifecycles", (route) =>
+  await page.route("**/api/lifecycles?*", (route) =>
     route.fulfill({
       json: {
         buildId: "other-build",

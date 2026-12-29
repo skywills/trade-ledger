@@ -183,7 +183,10 @@ export function ConnectionDialog({
   async function finish(saved: ConnectionReceipt) {
     setPhase("rebuilding");
     await rebuildLifecycles();
-    const fresh = await request("/api/lifecycles", LifecycleListSchema);
+    const fresh = await request(
+      `/api/lifecycles?scope=connections`,
+      LifecycleListSchema,
+    );
     if (!alive.current) return;
     if (fresh.stale)
       throw new Error(
@@ -259,7 +262,10 @@ export function ConnectionDialog({
     setError(null);
     try {
       if (!undoReceipt) {
-        const fresh = await request("/api/lifecycles", LifecycleListSchema);
+        const fresh = await request(
+          `/api/lifecycles?scope=connections`,
+          LifecycleListSchema,
+        );
         if (
           !undoAttempted.current &&
           (fresh.stale || fresh.watermark !== receipt.sequence)

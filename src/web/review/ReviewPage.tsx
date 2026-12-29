@@ -52,7 +52,10 @@ function ReviewQueue() {
   const journal = useJson("/api/journal?pageSize=100", JournalEnvelope);
   const currentJournal =
     journal.data?.buildId === remote.data?.buildId ? journal.data : null;
-  const connections = useJson("/api/lifecycles", LifecycleListSchema);
+  const connections = useJson(
+    `/api/lifecycles?scope=review`,
+    LifecycleListSchema,
+  );
   const currentConnections =
     connections.data?.buildId === remote.data?.buildId
       ? connections.data

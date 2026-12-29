@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { pageSlice, parsePageParams } from "../../shared/api.js";
 import { AppError } from "../../shared/errors.js";
 import { previewProposal } from "../ai/proposal-preview.js";
 import { ProposalSchema } from "../ai/proposals.js";
@@ -7,6 +8,7 @@ import { checkBuild } from "../analytics/details.js";
 import { readAnalyticsSnapshot } from "../analytics/snapshot.js";
 import { decisionWatermark } from "../decisions/service.js";
 import { connectionExecutionKeys } from "../lifecycles/connection-executions.js";
+import { lifecycleContext, readSimplePage } from "../lifecycles/list.js";
 import {
   selectCampaignDetail,
   selectLifecycleDetail,
@@ -82,16 +84,67 @@ export async function registerLifecycleRoutes(
     }
   });
   app.get("/api/lifecycles", (request) => {
+    const query = request.query as Record<string, unknown>;
+    const page =
+      query.page !== undefined || query.pageSize !== undefined
+        ? parsePageParams(query)
+        : null;
+    const options = z
+      .object({
+        scope: z.enum(["connections", "review"]).optional(),
+        strategyId: z.string().min(1).optional(),
+        relatedId: z.string().min(1).optional(),
+      })
+      .safeParse(query);
+    if (!options.success)
+      throw new AppError("INVALID_INPUT", "Invalid lifecycle scope.", 400);
+    const { scope, relatedId, strategyId } = options.data;
+    if ([page, scope, strategyId, relatedId].filter(Boolean).length > 1)
+      throw new AppError("INVALID_INPUT", "Choose one lifecycle scope.", 400);
+    if (
+      page &&
+      (query.expectedBuildId === undefined ||
+        typeof query.expectedBuildId === "string")
+    ) {
+      const result = readSimplePage(store, page, query.expectedBuildId);
+      if (result) return result;
+    }
     const { snapshot: s, meta } = snapshot(request);
     const projection = s.projection?.lifecycles;
     const keys = projection
       ? connectionExecutionKeys(projection)
       : new Set<string>();
+    const list = projection?.lifecycles ?? [];
+    const issues =
+      scope === "review"
+        ? s.projection?.issues
+        : page
+          ? projection?.issues
+          : [];
+    const context =
+      projection && (page || scope || relatedId || strategyId)
+        ? lifecycleContext(
+            projection,
+            keys,
+            issues ?? [],
+            relatedId,
+            strategyId,
+          )
+        : projection;
     return {
       ...meta,
-      lifecycles: projection ?? null,
+      ...(page
+        ? {
+            ...page,
+            total: list.length,
+            items: pageSlice(list, page),
+          }
+        : {}),
+      lifecycles: context ?? null,
       connectionExecutions:
-        s.ledger?.executions.filter((e) => keys.has(e.key)) ?? [],
+        strategyId || !keys.size
+          ? []
+          : (s.ledger?.executions.filter((e) => keys.has(e.key)) ?? []),
     };
   });
   app.get("/api/lifecycles/:id", (request) => {
