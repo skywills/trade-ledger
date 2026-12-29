@@ -67,6 +67,11 @@ export const ComparisonSchema = z.object({
     }),
   ),
 });
+export const ComparisonSummarySchema = ComparisonSchema.pick({
+  before: true,
+  after: true,
+}).extend({ changedExecutions: z.number().int().nonnegative() });
+export type ComparisonSummary = z.infer<typeof ComparisonSummarySchema>;
 export type Comparison = z.infer<typeof ComparisonSchema>;
 export type BuildGroup = z.infer<typeof Summary>;
 const Finding = z.object({

@@ -240,7 +240,7 @@ function ReviewQueue() {
               No review issues in the active build. Nothing needs attention.
             </p>
           ) : null}
-          {remote.data && (
+          {remote.data?.items.some((item) => item.issueKeys.length > 0) && (
             <AskAgent
               key={page}
               issueKeys={[

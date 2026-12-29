@@ -1724,3 +1724,86 @@ button.chip-remove {
     display: none;
   }
 }
+
+.task-links,
+.action-row {
+  display: flex;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.task-links a,
+.compact-transactions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.journal-start {
+  max-width: 36rem;
+  margin: 2rem auto;
+  padding: clamp(1rem, 4vw, 2rem);
+}
+.journal-start details {
+  margin-block: 1rem;
+}
+table[aria-label="Trade lifecycles"] th {
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .compact-transactions {
+    display: block;
+    list-style: none;
+    padding: 0;
+    overflow-wrap: anywhere;
+  }
+  .compact-transactions li {
+    padding: 1rem;
+    line-height: 1.6;
+  }
+  .compact-transactions summary {
+    padding-block: 10px;
+  }
+  .journal-start {
+    margin-top: 0;
+  }
+  .dashboard .dashboard-title,
+  .dashboard .dashboard-tabs {
+    margin-bottom: 12px;
+  }
+}
+.compact-scope {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-weight: 400;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.import-changes {
+  flex-basis: 100%;
+  min-width: 0;
+  border-top: 1px solid currentColor;
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+.import-changes dl {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 8px;
+}
+.import-changes dl div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.import-changes dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.chat-page:has(.journal-entry) {
+  display: block;
+}
+.chat-page:has(.journal-entry) .thread-list {
+  display: none;
+}

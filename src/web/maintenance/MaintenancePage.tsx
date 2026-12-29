@@ -53,9 +53,10 @@ export function MaintenancePage() {
   );
 
   useEffect(() => {
-    if (window.location.hash === "#model-profiles") {
-      document.getElementById("model-profiles")?.focus();
-      document.getElementById("model-profiles")?.scrollIntoView();
+    const id = window.location.hash.slice(1);
+    if (["model-profiles", "rebuild", "recovery"].includes(id)) {
+      document.getElementById(id)?.focus();
+      document.getElementById(id)?.scrollIntoView();
     }
   }, []);
 
@@ -123,17 +124,27 @@ export function MaintenancePage() {
   return (
     <section>
       <h2>Maintenance</h2>
+      <nav aria-label="Maintenance tasks" className="task-links">
+        <a href="#rebuild">Rebuild</a>
+        {retained.data?.builds.some((b) => !b.active) && (
+          <a href="#compare-builds">Compare</a>
+        )}
+        <a href="#recovery">Recovery</a>
+        <a href="#model-profiles">Models</a>
+      </nav>
       {journal.data && (
         <BuildBadge buildId={journal.data.buildId} stale={journal.data.stale} />
       )}
 
       <section className="card">
-        <h3>Rebuild</h3>
+        <h3 id="rebuild" tabIndex={-1}>
+          Rebuild
+        </h3>
         <p className="muted">
-          Recompute strategies from the imported ledger. Use a projection
-          rebuild for a quick refresh.
+          Use a full rebuild to include newly imported files. Use a projection
+          rebuild to apply decisions to the existing ledger.
         </p>
-        <p>
+        <p className="action-row">
           <button
             type="button"
             onClick={() => void startBuild("full")}
@@ -173,7 +184,9 @@ export function MaintenancePage() {
       </section>
       {retained.data && <BuildComparison builds={retained.data.builds} />}
       <section className="card">
-        <h3>Rollback</h3>
+        <h3 id="recovery" tabIndex={-1}>
+          Rollback
+        </h3>
         <p className="muted">
           Restore a previously retained build. This replaces the active build.
         </p>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChatPage } from "./chat/ChatPage.js";
 import { DashboardPage } from "./dashboard/DashboardPage.js";
-import { ImportsPage } from "./imports/ImportsPage.js";
+import { ImportsPage, importRowNumber } from "./imports/ImportsPage.js";
 import { JournalPage } from "./journal/JournalPage.js";
 import { StrategyDetail } from "./journal/StrategyDetail.js";
 import { CampaignDetail } from "./lifecycles/CampaignDetail.js";
@@ -26,69 +26,99 @@ function NotFound() {
  * Detail routes are keyed by their id so navigating from one entity to another
  * remounts the view instead of carrying over its local form state.
  */
-function renderRoute(pathname: string, reportDrafts: Map<string, string>) {
-  const segments = pathname.split("/").filter((segment) => segment !== "");
-  const first = segments[0];
-  let second = segments[1];
+function resolveRoute(
+  pathname: string,
+  search: string,
+  reportDrafts: Map<string, string>,
+) {
+  const segments = pathname.split("/").filter(Boolean);
+  const [area, segment] = segments;
+  const missing = { title: "Not found", page: <NotFound /> };
+  let id = segment;
   if (
-    second !== undefined &&
-    ["strategies", "lifecycles", "campaigns", "chat"].includes(first ?? "")
+    segment &&
+    ["strategies", "lifecycles", "campaigns", "chat"].includes(area ?? "")
   ) {
     try {
-      second = decodeURIComponent(second);
+      id = decodeURIComponent(segment);
     } catch {
-      return <NotFound />;
+      return missing;
     }
   }
-  switch (first) {
+  switch (area) {
     case undefined:
-      return <ChatPage threadId={undefined} />;
-    case "dashboard":
-      return segments.length <= 2 &&
-        (second === undefined ||
-          second === "analysis" ||
-          second === "insights" ||
-          second === "open-positions" ||
-          second === "reports") ? (
-        <DashboardPage
-          reportDrafts={reportDrafts}
-          view={second ?? "overview"}
-        />
-      ) : (
-        <NotFound />
-      );
+      return { title: "Home", page: <ChatPage threadId={undefined} /> };
+    case "dashboard": {
+      if (
+        segments.length > 2 ||
+        (segment !== undefined &&
+          segment !== "analysis" &&
+          segment !== "insights" &&
+          segment !== "open-positions" &&
+          segment !== "reports")
+      )
+        return missing;
+      const titles = {
+        overview: "Dashboard",
+        analysis: "Analysis",
+        insights: "Insights",
+        "open-positions": "Open positions",
+        reports: "Reports",
+      };
+      return {
+        title: titles[segment ?? "overview"],
+        page: (
+          <DashboardPage
+            reportDrafts={reportDrafts}
+            view={segment ?? "overview"}
+          />
+        ),
+      };
+    }
     case "lifecycles":
-      return second ? (
-        <LifecycleDetail key={second} id={second} />
-      ) : (
-        <LifecyclesPage />
-      );
+      return id
+        ? {
+            title: "Lifecycle details",
+            page: <LifecycleDetail key={id} id={id} />,
+          }
+        : { title: "Lifecycles", page: <LifecyclesPage /> };
     case "campaigns":
-      return second ? (
-        <CampaignDetail key={second} id={second} />
-      ) : (
-        <NotFound />
-      );
-    case "journal":
-      return <JournalPage />;
-    case "imports":
-      return <ImportsPage />;
-    case "transactions":
-      return <TransactionsPage />;
-    case "review":
-      return <ReviewPage />;
-    case "chat":
-      return <ChatPage threadId={second} />;
-    case "maintenance":
-      return <MaintenancePage />;
+      return id
+        ? {
+            title: "Campaign details",
+            page: <CampaignDetail key={id} id={id} />,
+          }
+        : missing;
     case "strategies":
-      return second === undefined ? (
-        <NotFound />
-      ) : (
-        <StrategyDetail key={second} id={second} />
-      );
+      return id
+        ? {
+            title: "Strategy details",
+            page: <StrategyDetail key={id} id={id} />,
+          }
+        : missing;
+    case "journal":
+      return { title: "Journal", page: <JournalPage /> };
+    case "imports": {
+      const query = new URLSearchParams(search);
+      const row = importRowNumber(query);
+      return {
+        title: row === null ? "Imports" : `Import row ${row}`,
+        page: <ImportsPage />,
+      };
+    }
+    case "transactions":
+      return { title: "Transactions", page: <TransactionsPage /> };
+    case "review":
+      return { title: "Review", page: <ReviewPage /> };
+    case "chat":
+      return {
+        title: id ? "Conversation" : "Agent",
+        page: <ChatPage threadId={id} />,
+      };
+    case "maintenance":
+      return { title: "Maintenance", page: <MaintenancePage /> };
     default:
-      return <NotFound />;
+      return missing;
   }
 }
 
@@ -135,8 +165,12 @@ function NavLink({
 
 /** Application shell with the history-driven navigation and route switch. */
 export function App() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const [reportDrafts] = useState(() => new Map<string, string>());
+  const { title, page } = resolveRoute(pathname, search, reportDrafts);
+  useEffect(() => {
+    document.title = `${title} · TradeLedger`;
+  }, [title]);
   useEffect(() => {
     if (!/^\/(dashboard\/reports|chat(?:\/.*)?)\/?$/.test(pathname))
       reportDrafts.clear();
@@ -208,7 +242,7 @@ export function App() {
         </nav>
       </header>
       <main id="main-content" className="app-main" ref={mainRef} tabIndex={-1}>
-        {renderRoute(pathname, reportDrafts)}
+        {page}
       </main>
     </div>
   );

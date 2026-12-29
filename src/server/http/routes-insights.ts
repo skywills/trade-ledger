@@ -19,6 +19,10 @@ export function registerInsightRoutes(app: FastifyInstance, store: Store) {
     "/api/insights/compare/:id",
     async (req) => compareBuilds(store, req.params.id),
   );
+  app.get<{ Params: { id: string } }>(
+    "/api/insights/compare/:id/summary",
+    async (req) => compareBuilds(store, req.params.id, "summary"),
+  );
   app.get("/api/insights/quality", async (): Promise<Quality> => {
     const { buildId, stale, ledger, projection } = readAnalyticsSnapshot(store);
     const rows = ledger?.executions ?? [];

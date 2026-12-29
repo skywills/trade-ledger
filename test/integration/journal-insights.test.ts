@@ -74,6 +74,12 @@ it("compares retained ledgers without switching active build or mixing accounts"
   await add([row("B", "same", "2", "")]);
   const after = await build();
   const res = await app.inject(`/api/insights/compare/${before}`);
+  const summary = await app.inject(`/api/insights/compare/${before}/summary`);
+  expect(summary.json()).toEqual({
+    before: res.json().before,
+    after: res.json().after,
+    changedExecutions: 1,
+  });
   expect(res.statusCode).toBe(200);
   expect(res.json()).toMatchObject({
     before: { id: before },

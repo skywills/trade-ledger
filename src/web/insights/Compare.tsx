@@ -1,5 +1,5 @@
 import { Decimal } from "decimal.js";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   type BuildGroup,
   type Comparison,
@@ -7,7 +7,7 @@ import {
 } from "../../shared/insights.js";
 import { useJson } from "../api.js";
 import { ErrorPanel, Loading, TableScroll } from "../components.js";
-import { Link } from "../navigation.js";
+import { Link, useQuery } from "../navigation.js";
 import { AgentDraft } from "./AgentDraft.js";
 import { Sources } from "./Evidence.js";
 
@@ -77,7 +77,7 @@ function Fill({ row }: { row: Comparison["changes"][number]["before"] }) {
       {row.quantity} @ {row.price ?? "—"} · Cash {row.netCash} · P&amp;L{" "}
       {row.brokerPnl ?? "—"}
       <br />
-      <Sources rows={row.sources} />
+      <Sources rows={row.sources} newTab />
       <details>
         <summary>Allocation details ({row.slices.length})</summary>
         <p>
@@ -94,12 +94,36 @@ function Fill({ row }: { row: Comparison["changes"][number]["before"] }) {
     </>
   );
 }
-export function Compare({ id }: { id: string }) {
+export function Compare({
+  id,
+  expectedBuildId,
+}: {
+  id: string;
+  expectedBuildId?: string | null;
+}) {
   const { data, error, reload } = useJson(
     `/api/insights/compare/${encodeURIComponent(id)}`,
     ComparisonSchema,
   );
   const [limit, setLimit] = useState(50);
+  if (error?.code === "LIFECYCLE_REBUILD_REQUIRED")
+    return <p role="status">{error.message}</p>;
+  if (
+    expectedBuildId &&
+    (error?.code === "BUILD_CHANGED" ||
+      (data && data.after.id !== expectedBuildId))
+  )
+    return (
+      <div role="alert">
+        <p>
+          The active build changed since this import. The receipt compared
+          against build {expectedBuildId.slice(0, 8)}.
+        </p>
+        <a href={`/maintenance?compare=${encodeURIComponent(id)}`}>
+          Refresh comparison with current build
+        </a>
+      </div>
+    );
   if (error) return <ErrorPanel message={error.message} onRetry={reload} />;
   if (!data) return <Loading label="Comparing retained ledgers…" />;
   const { before, after, changes } = data;
@@ -192,16 +216,27 @@ export function BuildComparison({
 }: {
   builds: { id: string; createdAt: string; active: number }[];
 }) {
+  const query = useQuery();
   const past = builds.filter((b) => !b.active);
   const [id, setId] = useState(() => {
-    const target = new URLSearchParams(window.location.search).get("compare");
+    const target = query.get("compare");
     return target === "previous" ? (past[0]?.id ?? "") : (target ?? "");
   });
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("compare")) {
+      document.getElementById("compare-builds")?.focus();
+      document.getElementById("compare-builds")?.scrollIntoView();
+    }
+  }, []);
+  const expectedBuildId =
+    query.get("compare") === id ? query.get("expectedBuildId") : null;
   const available = past.some((b) => b.id === id);
   if (!past.length && !id) return null;
   return (
     <section className="card">
-      <h3>Compare builds</h3>
+      <h3 id="compare-builds" tabIndex={-1}>
+        Compare builds
+      </h3>
       {id && !available && (
         <p role="status">The requested comparison is no longer available.</p>
       )}
@@ -221,7 +256,11 @@ export function BuildComparison({
         </select>
       </label>
       {available && (
-        <Compare key={id + builds.find((b) => b.active)?.id} id={id} />
+        <Compare
+          key={id + builds.find((b) => b.active)?.id}
+          id={id}
+          expectedBuildId={expectedBuildId}
+        />
       )}
     </section>
   );

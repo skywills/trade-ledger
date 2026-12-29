@@ -19,6 +19,25 @@ type FilterProps = {
   data: AnalyticsResponse | null;
 };
 
+export function ScopeWarning({ state, data }: FilterProps) {
+  const { account, currency } = state.query;
+  if (!data || !account) return null;
+  if (!data.options.accounts.includes(account))
+    return (
+      <p className="dashboard-warning" role="status">
+        Account {account} is absent from this build. Choose another account.
+      </p>
+    );
+  if (currency && !data.options.currencies.includes(currency))
+    return (
+      <p className="dashboard-warning" role="status">
+        Account {account} has no {currency} activity in this build. Choose
+        another currency or account.
+      </p>
+    );
+  return null;
+}
+
 export function DashboardScopeChips({ state, view, data }: FilterProps) {
   const labels = {
     campaignId: "Campaign",
@@ -185,20 +204,6 @@ export function DashboardFilters({ state, view, data }: FilterProps) {
           Reset filters
         </button>
       </div>
-      {data &&
-        account &&
-        (missingAccount ? (
-          <p className="dashboard-warning" role="status">
-            Account {account} is absent from this build. Choose another account.
-          </p>
-        ) : (
-          missingCurrency && (
-            <p className="dashboard-warning" role="status">
-              Account {account} has no {currency} activity in this build. Choose
-              another currency or account.
-            </p>
-          )
-        ))}
       {view !== "open-positions" && state.preset === "custom" && (
         <form
           className="dashboard-filter-row"

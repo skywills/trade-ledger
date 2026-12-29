@@ -103,7 +103,9 @@ export function LifecyclesPage() {
           </TableScroll>
           {data.total !== undefined && (
             <>
-              <p>{data.total} lifecycles</p>
+              <p>
+                {data.total} {data.total === 1 ? "lifecycle" : "lifecycles"}
+              </p>
               <PageLinks
                 page={page}
                 pageSize={data.pageSize ?? 25}

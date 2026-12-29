@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   DetailQuerySchema,
   ExportQuerySchema,
@@ -8,7 +8,11 @@ import { BuildAction } from "../lifecycles/BuildAction.js";
 import { Link, navigate, useLocation } from "../navigation.js";
 import { Analysis } from "./Analysis.js";
 import { useAnalytics } from "./api.js";
-import { DashboardFilters, DashboardScopeChips } from "./DashboardFilters.js";
+import {
+  DashboardFilters,
+  DashboardScopeChips,
+  ScopeWarning,
+} from "./DashboardFilters.js";
 import { DataQuality } from "./DataQuality.js";
 import { DetailTable } from "./DetailTable.js";
 import { ExportButton } from "./ExportButton.js";
@@ -23,9 +27,20 @@ import {
 import { Reports } from "./Reports.js";
 import "./dashboard.css";
 
-function PositionControls({ children }: { children: ReactNode }) {
+function FilterControls({
+  children,
+  positions,
+  error,
+  scope,
+}: {
+  children: ReactNode;
+  positions: boolean;
+  error: string | null;
+  scope: string;
+}) {
+  const controlsRef = useRef<HTMLDetailsElement>(null);
   const [expanded, setExpanded] = useState(
-    () => !window.matchMedia("(max-width: 640px)").matches,
+    () => !!error || !window.matchMedia("(max-width: 640px)").matches,
   );
   useEffect(() => {
     const media = window.matchMedia("(max-width: 640px)");
@@ -33,13 +48,30 @@ function PositionControls({ children }: { children: ReactNode }) {
     media.addEventListener("change", resize);
     return () => media.removeEventListener("change", resize);
   }, []);
+  useEffect(() => {
+    if (error) setExpanded(true);
+  }, [error]);
+  useEffect(() => {
+    if (!error || !expanded) return;
+    const controls = controlsRef.current;
+    const field =
+      controls?.querySelector<HTMLInputElement>("input[type=date]") ??
+      controls?.querySelector("select");
+    field?.focus();
+  }, [error, expanded]);
   return (
     <details
+      ref={controlsRef}
       className="position-controls"
       open={expanded}
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
-      <summary>Position filters and export</summary>
+      <summary>
+        {positions ? "Position filters and export" : "Filters and export"}
+        {!expanded && !positions && (
+          <span className="compact-scope">{scope}</span>
+        )}
+      </summary>
       {children}
     </details>
   );
@@ -172,9 +204,23 @@ export function DashboardPage({
           </Link>
         ))}
       </nav>
+      <ScopeWarning state={state} view={view} data={data} />
       <DashboardScopeChips state={state} view={view} data={data} />
-      {openPositions && data?.buildId !== null ? (
-        <PositionControls>{controls}</PositionControls>
+      {data?.buildId !== null ? (
+        <FilterControls
+          positions={openPositions}
+          error={state.error}
+          scope={[
+            state.query.account ?? "All accounts",
+            state.query.currency ?? data?.filters.currency ?? "All currencies",
+            state.query.unit === "strategy" ? "Strategies" : "Lifecycles",
+            state.query.basis === "reconstructed"
+              ? "Reconstructed"
+              : "Broker reported",
+          ].join(" · ")}
+        >
+          {controls}
+        </FilterControls>
       ) : (
         controls
       )}
@@ -231,6 +277,7 @@ export function DashboardPage({
                     <DetailTable
                       query={openQuery.data}
                       view="open-positions"
+                      currencies={data.options.currencies}
                       onRefresh={remote.reload}
                     />
                     <BuildBadge buildId={data.buildId} stale={data.stale} />

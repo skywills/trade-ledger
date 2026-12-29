@@ -371,6 +371,7 @@ for (const route of ["strategies", "lifecycles", "campaigns"]) {
     await page.goto(`${new URL(page.url()).origin}/imports`);
     paths.length = 0;
     await navigate(`/${route}/bad%escape`);
+    await expect(page).toHaveTitle("Not found · TradeLedger");
     await expect(
       page.getByRole("heading", { name: "Not found", exact: true }),
     ).toBeVisible();

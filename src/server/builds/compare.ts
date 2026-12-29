@@ -4,6 +4,7 @@ import type {
   AllocationSlice,
   BuildGroup,
   Comparison,
+  ComparisonSummary,
 } from "../../shared/insights.js";
 import { Money } from "../analytics/performance.js";
 import type { Store } from "../storage/database.js";
@@ -146,7 +147,17 @@ function capture(db: Store["db"], build: BuildRow) {
   return { summary, fills, members, detail };
 }
 
-export function compareBuilds(store: Store, id: string): Comparison {
+export function compareBuilds(store: Store, id: string): Comparison;
+export function compareBuilds(
+  store: Store,
+  id: string,
+  mode: "summary",
+): ComparisonSummary;
+export function compareBuilds(
+  store: Store,
+  id: string,
+  mode: "full" | "summary" = "full",
+): Comparison | ComparisonSummary {
   const db = store.db;
   return db.transaction(() => {
     const current = readActiveBuild(db),
@@ -165,6 +176,7 @@ export function compareBuilds(store: Store, id: string): Comparison {
       );
     const before = capture(db, prior),
       after = capture(db, current);
+    let changedExecutions = 0;
     const changes: Comparison["changes"] = [];
     for (const key of new Set([
       ...before.fills.keys(),
@@ -190,6 +202,8 @@ export function compareBuilds(store: Store, id: string): Comparison {
           fields.push("evidence");
         if (!fields.length) continue;
       }
+      changedExecutions++;
+      if (mode === "summary") continue;
       const kind = !a
         ? "added"
         : !b
@@ -206,6 +220,12 @@ export function compareBuilds(store: Store, id: string): Comparison {
         after: b ? after.detail(b) : null,
       });
     }
+    if (mode === "summary")
+      return {
+        before: before.summary,
+        after: after.summary,
+        changedExecutions,
+      };
     const low = Math.min(before.summary.watermark, after.summary.watermark);
     const high = Math.max(before.summary.watermark, after.summary.watermark);
     const decisions = db

@@ -148,7 +148,8 @@ test("open positions include partial trades outside the period and paginate on t
   await page.getByLabel("Underlying", { exact: true }).selectOption("value:A");
   await expect(page).toHaveURL(/open-positions.*underlying=value%3AA/);
   await expect(table).toContainText("A open stock");
-  await expect(page.getByText("Page 1 of 1")).toBeVisible();
+  await expect(page.getByText("Page 1 of 1")).toHaveCount(0);
+  await expect(page.getByRole("button", {name:"Next page"})).toHaveCount(0);
   await page.setViewportSize({ width: 375, height: 812 });
   expect(
     await page.evaluate(

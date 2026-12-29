@@ -9,6 +9,7 @@ import {
 } from "../api.js";
 import { ErrorPanel, Loading, PageLinks, pageNumber } from "../components.js";
 import { Link, navigate, useQuery } from "../navigation.js";
+import { useDefaultModel } from "../useDefaultModel.js";
 import { ProposalList } from "./ProposalList.js";
 
 const PROFILE_CODES = new Set([
@@ -38,6 +39,22 @@ export function AskAgent({ issueKeys }: { issueKeys: string[] }) {
 
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const { model, models } = useDefaultModel();
+  if (models.status === "loading") return null;
+  if (models.error)
+    return (
+      <ErrorPanel
+        message="Could not check Agent availability."
+        onRetry={models.reload}
+      />
+    );
+  if (!model?.ready)
+    return (
+      <p>
+        For optional Agent help with these issues,{" "}
+        <a href="/maintenance#model-profiles">set up a model</a>.
+      </p>
+    );
 
   async function open() {
     if (busyRef.current) return;
