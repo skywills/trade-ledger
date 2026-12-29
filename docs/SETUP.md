@@ -150,9 +150,10 @@ than opening the store.
    (`http://localhost:3000` by default).
 
 2. **Import a Flex CSV.** Go to **Imports**, choose one or more `.csv` files
-   under "CSV files", then click **Confirm import**. The preview reports counts
-   (executions, lots, quarantined) and any capability or parse issues before
-   anything is committed. Committing never deletes raw evidence, and
+   under "CSV files". Use **Preview files** to inspect execution, lot and
+   quarantine counts and any warnings before committing. **Confirm import**
+   commits a valid batch and rebuilds the journal. You can also confirm
+   directly to run validation and import together. Committing never deletes raw evidence, and
    re-uploading an identical file is idempotent.
 
    To produce the export in IBKR: Performance & Reports → Flex Queries →

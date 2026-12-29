@@ -4,13 +4,20 @@ import { underlyingSymbol } from "../../shared/symbols.js";
 import { ErrorPanel, Loading, TableScroll } from "../components.js";
 import { Link, navigate, useLocation } from "../navigation.js";
 import { useAnalyticsDetails } from "./api.js";
-import { dashboardHref, localToday, readDashboardQuery } from "./query.js";
+import {
+  changeDashboard,
+  dashboardHref,
+  localToday,
+  readDashboardQuery,
+} from "./query.js";
 export function DetailTable({
   query,
   onRefresh,
   view = "analysis",
+  currencies = [],
 }: {
   query: DetailQuery;
+  currencies?: string[];
   view?: "analysis" | "open-positions";
   onRefresh?: (() => void) | undefined;
 }) {
@@ -88,6 +95,11 @@ export function DetailTable({
   const data = remote.data;
   if (!data) return null;
   const currency = data.filters.currency ?? "";
+  const { account, symbol, underlying, strategyType, assetClass, campaignId } =
+    state.query;
+  const hasFilters = Boolean(
+    account || symbol || underlying || strategyType || assetClass || campaignId,
+  );
   const sortHeader = (key: string, label: string) => (
     <th
       aria-sort={
@@ -119,7 +131,7 @@ export function DetailTable({
       <div className="dashboard-panel-heading">
         <h3>{openPositions ? "Holdings" : title}</h3>
         <span className="dashboard-unit">
-          {data.total} records · {currency}
+          {data.total} {data.total === 1 ? "record" : "records"} · {currency}
         </span>
       </div>
       {query.scope.startsWith("realized-") && (
@@ -146,149 +158,182 @@ export function DetailTable({
           Group: {query.group.replace(/^value:/, "")}
         </p>
       )}
-      <TableScroll label={`${title} scroll`}>
-        <table aria-label={title}>
-          <thead>
-            {data.kind === "strategies" ? (
-              <tr>
-                <th>Trade</th>
-                {openPositions && <th>Underlying</th>}
-                <th>Type</th>
-                {openPositions ? (
-                  <>
-                    <th>Remaining quantity</th>
-                    <th>Opened</th>
-                    <th>Expiry</th>
-                  </>
-                ) : (
-                  sortHeader("closeDate", "Closed")
-                )}
-                <th>Status</th>
-                {!openPositions && sortHeader("pnl", `P&L (${currency})`)}
-              </tr>
-            ) : (
-              <tr>
-                {sortHeader("date", "Date")}
-                {sortHeader("symbol", "Symbol")}
-                <th>Underlying</th>
-                <th>Asset class</th>
-                <th>Action / event</th>
-                {sortHeader("quantity", "Quantity")}
-                <th>Price</th>
-                {sortHeader("netCash", `Net cash (${currency})`)}
-                <th>Commission</th>
-                <th>Taxes</th>
-                <th>Broker P&L</th>
-                <th>Source</th>
-              </tr>
-            )}
-          </thead>
-          <tbody>
-            {data.kind === "strategies"
-              ? data.items.map((s) => (
-                  <tr key={s.id}>
-                    <td>
-                      <Link
-                        to={`/${lifecycle ? "lifecycles" : "strategies"}/${encodeURIComponent(s.id)}?expectedBuildId=${encodeURIComponent(data.buildId ?? "")}`}
-                      >
-                        {s.description || s.id}
-                      </Link>
-                    </td>
-                    {openPositions && (
+      {(!openPositions || data.items.length > 0) && (
+        <TableScroll label={`${title} scroll`}>
+          <table aria-label={title}>
+            <thead>
+              {data.kind === "strategies" ? (
+                <tr>
+                  <th>Trade</th>
+                  {openPositions && <th>Underlying</th>}
+                  <th>Type</th>
+                  {openPositions ? (
+                    <>
+                      <th>Remaining quantity</th>
+                      <th>Opened</th>
+                      <th>Expiry</th>
+                    </>
+                  ) : (
+                    sortHeader("closeDate", "Closed")
+                  )}
+                  <th>Status</th>
+                  {!openPositions && sortHeader("pnl", `P&L (${currency})`)}
+                </tr>
+              ) : (
+                <tr>
+                  {sortHeader("date", "Date")}
+                  {sortHeader("symbol", "Symbol")}
+                  <th>Underlying</th>
+                  <th>Asset class</th>
+                  <th>Action / event</th>
+                  {sortHeader("quantity", "Quantity")}
+                  <th>Price</th>
+                  {sortHeader("netCash", `Net cash (${currency})`)}
+                  <th>Commission</th>
+                  <th>Taxes</th>
+                  <th>Broker P&L</th>
+                  <th>Source</th>
+                </tr>
+              )}
+            </thead>
+            <tbody>
+              {data.kind === "strategies"
+                ? data.items.map((s) => (
+                    <tr key={s.id}>
                       <td>
-                        {s.underlying === "__unknown__"
-                          ? "Unknown"
-                          : s.underlying === "__multi__"
-                            ? "Multiple"
-                            : s.underlying.replace(/^value:/, "")}
-                      </td>
-                    )}
-                    <td>{s.type}</td>
-                    {openPositions ? (
-                      <>
-                        <td>
-                          {s.positions.length
-                            ? s.positions.map((position) => (
-                                <div key={position.instrumentKey}>
-                                  {position.quantity}
-                                  {s.positions.length > 1 &&
-                                    ` · ${position.instrumentKey}`}
-                                </div>
-                              ))
-                            : "—"}
-                        </td>
-                        <td>{s.openingDate ?? "Unknown"}</td>
-                        <td>{s.expiry ?? "—"}</td>
-                      </>
-                    ) : (
-                      <td>
-                        {s.closeDate ??
-                          (s.status === "open" ||
-                          s.status === "partially_closed"
-                            ? "Open"
-                            : "Unknown")}
-                      </td>
-                    )}
-                    <td>{s.status.replaceAll("_", " ")}</td>
-                    {!openPositions && (
-                      <td>{formatMoney(s.selectedPnl, currency)}</td>
-                    )}
-                  </tr>
-                ))
-              : data.items.map((e) => (
-                  <tr key={e.key}>
-                    <td>{e.date}</td>
-                    <td>{e.instrument.symbol}</td>
-                    <td>{underlyingSymbol(e.instrument)}</td>
-                    <td>{e.instrument.assetClass}</td>
-                    <td>
-                      {e.action} / {e.event.replaceAll("_", " ")}
-                    </td>
-                    <td>{e.quantity}</td>
-                    <td>{e.price ?? "Unavailable"}</td>
-                    <td>{formatMoney(e.netCash, currency)}</td>
-                    <td>{formatMoney(e.commission, currency)}</td>
-                    <td>{formatMoney(e.taxes, currency)}</td>
-                    <td>{formatMoney(e.brokerPnl, currency)}</td>
-                    <td>
-                      {e.sources[0] ? (
                         <Link
-                          to={`/imports?import=${encodeURIComponent(e.sources[0].importId)}&row=${e.sources[0].rowNumber}`}
+                          to={`/${lifecycle ? "lifecycles" : "strategies"}/${encodeURIComponent(s.id)}?expectedBuildId=${encodeURIComponent(data.buildId ?? "")}`}
                         >
-                          View source
+                          {s.description || s.id}
                         </Link>
-                      ) : (
-                        "—"
+                      </td>
+                      {openPositions && (
+                        <td>
+                          {s.underlying === "__unknown__"
+                            ? "Unknown"
+                            : s.underlying === "__multi__"
+                              ? "Multiple"
+                              : s.underlying.replace(/^value:/, "")}
+                        </td>
                       )}
-                    </td>
-                  </tr>
-                ))}
-          </tbody>
-        </table>
-      </TableScroll>
-      {!data.items.length && (
-        <p className="dashboard-muted">No matching records.</p>
+                      <td>{s.type}</td>
+                      {openPositions ? (
+                        <>
+                          <td>
+                            {s.positions.length
+                              ? s.positions.map((position) => (
+                                  <div key={position.instrumentKey}>
+                                    {position.quantity}
+                                    {s.positions.length > 1 &&
+                                      ` · ${position.instrumentKey}`}
+                                  </div>
+                                ))
+                              : "—"}
+                          </td>
+                          <td>{s.openingDate ?? "Unknown"}</td>
+                          <td>{s.expiry ?? "—"}</td>
+                        </>
+                      ) : (
+                        <td>
+                          {s.closeDate ??
+                            (s.status === "open" ||
+                            s.status === "partially_closed"
+                              ? "Open"
+                              : "Unknown")}
+                        </td>
+                      )}
+                      <td>{s.status.replaceAll("_", " ")}</td>
+                      {!openPositions && (
+                        <td>{formatMoney(s.selectedPnl, currency)}</td>
+                      )}
+                    </tr>
+                  ))
+                : data.items.map((e) => (
+                    <tr key={e.key}>
+                      <td>{e.date}</td>
+                      <td>{e.instrument.symbol}</td>
+                      <td>{underlyingSymbol(e.instrument)}</td>
+                      <td>{e.instrument.assetClass}</td>
+                      <td>
+                        {e.action} / {e.event.replaceAll("_", " ")}
+                      </td>
+                      <td>{e.quantity}</td>
+                      <td>{e.price ?? "Unavailable"}</td>
+                      <td>{formatMoney(e.netCash, currency)}</td>
+                      <td>{formatMoney(e.commission, currency)}</td>
+                      <td>{formatMoney(e.taxes, currency)}</td>
+                      <td>{formatMoney(e.brokerPnl, currency)}</td>
+                      <td>
+                        {e.sources[0] ? (
+                          <Link
+                            to={`/imports?import=${encodeURIComponent(e.sources[0].importId)}&row=${e.sources[0].rowNumber}`}
+                          >
+                            View source
+                          </Link>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
-      <div className="dashboard-pagination">
-        <button
-          type="button"
-          disabled={data.page <= 1}
-          onClick={() => update({ page: String(data.page - 1) })}
-        >
-          Previous page
-        </button>
-        <span>
-          Page {data.page} of{" "}
-          {Math.max(1, Math.ceil(data.total / data.pageSize))}
-        </span>
-        <button
-          type="button"
-          disabled={data.page * data.pageSize >= data.total}
-          onClick={() => update({ page: String(data.page + 1) })}
-        >
-          Next page
-        </button>
-      </div>
+      {!data.items.length && (
+        <div className="dashboard-muted">
+          {!openPositions || data.total > 0 || hasFilters ? (
+            <p>No matching records.</p>
+          ) : (
+            <p>
+              No open holdings{" "}
+              {currencies.length > 1 ? `in ${currency}` : "in this build"}.
+            </p>
+          )}
+          {openPositions && hasFilters && (
+            <Link to="/dashboard/open-positions">Reset position filters</Link>
+          )}
+          {openPositions && !data.total && currencies.length > 1 && (
+            <div className="action-row">
+              {currencies
+                .filter((c) => c !== currency)
+                .map((c) => (
+                  <Link
+                    key={c}
+                    to={dashboardHref(
+                      view,
+                      changeDashboard(state, { currency: c }),
+                    )}
+                  >
+                    View {c} holdings
+                  </Link>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
+      {(data.total > data.pageSize || data.page > 1) && (
+        <div className="dashboard-pagination">
+          <button
+            type="button"
+            disabled={data.page <= 1}
+            onClick={() => update({ page: String(data.page - 1) })}
+          >
+            Previous page
+          </button>
+          <span>
+            Page {data.page} of{" "}
+            {Math.max(1, Math.ceil(data.total / data.pageSize))}
+          </span>
+          <button
+            type="button"
+            disabled={data.page * data.pageSize >= data.total}
+            onClick={() => update({ page: String(data.page + 1) })}
+          >
+            Next page
+          </button>
+        </div>
+      )}
     </article>
   );
 }

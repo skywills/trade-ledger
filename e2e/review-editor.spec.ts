@@ -1,3 +1,4 @@
+import { profileInput } from "../test/helpers/chat.js";
 import { expect, type Page, test } from "./fixtures.js";
 
 /**
@@ -205,6 +206,37 @@ test("review displays grouped owners, exact differences, and seeds all raw keys"
   page,
 }) => {
   await mockEditor(page);
+  await page.route("**/api/models", (route) =>
+    route.fulfill({
+      json: {
+        defaultProfileId: "ready",
+        profiles: [
+          {
+            ...profileInput("ready", "http://127.0.0.1:1/v1"),
+            id: "ready",
+            revision: 1,
+            pricing: null,
+            enabled: true,
+            credential: {
+              ref: null,
+              kind: "none",
+              label: "",
+              configured: false,
+            },
+            compatibility: {
+              status: "verified",
+              reason: null,
+              profileRevision: 1,
+              checkedAt: null,
+              endpoint: null,
+              modelId: null,
+              durationMs: null,
+            },
+          },
+        ],
+      },
+    }),
+  );
   const owners = [
     { kind: "strategy", id: "strategy-one" },
     { kind: "lifecycle", id: "cycle-one" },
@@ -515,7 +547,9 @@ test("review paging preserves the issue source and older analysis page", async (
     "href",
     "/imports?import=import-one&row=101",
   );
-  await expect(page.getByTestId("ask-agent")).toBeEnabled();
+  await expect(
+    page.getByRole("link", { name: "set up a model" }),
+  ).toBeVisible();
   await source.click();
   await page.goBack();
   await expect(issue).toBeVisible();

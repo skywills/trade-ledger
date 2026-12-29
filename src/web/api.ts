@@ -422,7 +422,18 @@ export function useJson<T>(path: string, schema: z.ZodType<T>): RemoteState<T> {
     };
   }, [path, schema, nonce]);
 
-  return { ...state, reload: () => setNonce((value) => value + 1) };
+  return {
+    ...state,
+    reload: () => {
+      // Consumers must not see a ready result from before the refresh.
+      setState((current) => ({
+        status: "loading",
+        data: current.data,
+        error: null,
+      }));
+      setNonce((value) => value + 1);
+    },
+  };
 }
 
 export const TERMINAL_JOB_STATUSES = [

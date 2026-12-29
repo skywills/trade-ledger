@@ -11,6 +11,16 @@ For a step-by-step install, configuration and first-run walkthrough, see
 [`docs/SETUP.md`](docs/SETUP.md). For how the project is tested and how the
 acceptance checks map to tests, see [`docs/TEST-PLAN.md`](docs/TEST-PLAN.md).
 
+## First visit and imports
+
+Without a ready Agent model, the home page offers **Import IBKR Flex CSV**, a rebuild shortcut for saved files without a build, or **Open dashboard**. Configured Agent users can continue starting conversations from home.
+
+In **Imports**, select one or more files. Choose **Preview files** to inspect counts and warnings before saving, or **Confirm import** to validate, commit and rebuild in one step. The receipt separates new and duplicate files. If the files are saved but the new build is unavailable or stale, choose **Go to rebuild** and run a full rebuild.
+
+When both builds have lifecycle data, the receipt shows changed executions and all-date realized broker P&L differences by account and currency. Missing broker amounts make a difference unavailable. **Compare retained builds** opens the evidence, with source rows in a new tab so the comparison stays in place. If another build has become active, choose **Refresh comparison with current build** to compare against it. The updated figures may differ from the original receipt.
+
+On phones, expand **Filters and export** to adjust the dashboard scope. Account warnings stay visible when the controls are closed. If **Open Positions** has no holdings in the selected currency, use the currency links to check the others. In **Transactions**, expand **Trade details** for quantity, price and broker P&L or choose **Show full table**.
+
 ## Dashboard and analytics
 
 Open **Dashboard** for five views.

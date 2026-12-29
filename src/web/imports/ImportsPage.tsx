@@ -1,4 +1,4 @@
-import { type DragEvent, useState } from "react";
+import { type DragEvent, useRef, useState } from "react";
 import {
   BuildResponseSchema,
   CommitResponseSchema,
@@ -23,6 +23,8 @@ import {
   TableScroll,
 } from "../components.js";
 import { Link, useQuery } from "../navigation.js";
+
+import { ImportChanges } from "./ImportChanges.js";
 
 function ImportRowDetail({
   importId,
@@ -194,32 +196,45 @@ function ImportForm({ listPage }: { listPage: number }) {
   const [previews, setPreviews] = useState<ImportPreview[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, string>>({});
   const [result, setResult] = useState<string | null>(null);
-  const [baseline, setBaseline] = useState<string | null>(null);
+  const [baseline, setBaseline] = useState<string | null | undefined>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [previewReady, setPreviewReady] = useState(false);
 
-  async function onConfirm() {
+  async function onConfirm(previewOnly = false) {
     if (files.length === 0) return;
     const signal = jobSignal();
     setBusy(true);
     setError(null);
     setResult(null);
-    setPreviews([]);
+    setPreviewReady(false);
     setOutcomes({});
     let activeFile: string | undefined;
     let confirmed = 0;
+    let duplicates = 0;
     try {
       setStep("uploading");
-      const form = new FormData();
-      for (const file of files) form.append("files", file);
-      const previewResponse = await requestMultipart(
-        "/api/imports/preview",
-        PreviewResponseSchema,
-        form,
-      );
-      if (!signal.aborted) setPreviews(previewResponse.previews);
-      if (previewResponse.previews.some((entry) => !entry.committable)) {
-        throw new Error(
-          "No files were committed. Correct the files with errors or select only valid files and try again.",
+      let entries = previews;
+      if (!previewReady) {
+        setPreviews([]);
+        const form = new FormData();
+        for (const file of files) form.append("files", file);
+        const previewResponse = await requestMultipart(
+          "/api/imports/preview",
+          PreviewResponseSchema,
+          form,
         );
+        signal.throwIfAborted();
+        entries = previewResponse.previews;
+        setPreviews(entries);
+        if (previewResponse.previews.some((entry) => !entry.committable)) {
+          throw new Error(
+            "No files were committed. Correct the files with errors or select only valid files and try again.",
+          );
+        }
+      }
+      if (previewOnly) {
+        setPreviewReady(true);
+        return;
       }
       if (!signal.aborted) setStep("committing");
       // Another tab may have rolled back the build since the form opened.
@@ -227,8 +242,7 @@ function ImportForm({ listPage }: { listPage: number }) {
         signal,
       }).catch(() => null);
       signal.throwIfAborted();
-      let duplicates = 0;
-      for (const [index, entry] of previewResponse.previews.entries()) {
+      for (const [index, entry] of entries.entries()) {
         activeFile = files[index]?.name;
         const commit = await requestJson(
           `/api/imports/${encodeURIComponent(entry.id)}/commit`,
@@ -255,15 +269,18 @@ function ImportForm({ listPage }: { listPage: number }) {
       signal.throwIfAborted();
       if (job.status !== "complete")
         throw new Error(job.error ?? `Build ${job.status}.`);
-      const prefix = duplicates > 0 ? "Already imported (duplicate). " : "";
-      setBaseline(prior?.buildId ?? null);
-      setResult(`${prefix}Import complete. Build ${job.status}.`);
+      setBaseline(prior?.buildId);
+      setResult(
+        `Import complete. New files: ${confirmed - duplicates}. Already imported: ${duplicates}.`,
+      );
       imports.reload();
     } catch (caught) {
       if (signal.aborted) return;
       const reason = caught instanceof Error ? caught.message : String(caught);
       const guidance =
-        confirmed > 0 ? " Retry the import to complete the rebuild." : "";
+        confirmed > 0
+          ? ` Retry the import to complete the rebuild. New files: ${confirmed - duplicates}. Already imported: ${duplicates}.`
+          : "";
       setError(
         `${activeFile ? `Could not confirm ${activeFile}. ` : ""}${reason}${guidance}`,
       );
@@ -276,11 +293,16 @@ function ImportForm({ listPage }: { listPage: number }) {
     }
   }
 
+  const activeBuild =
+    imports.status === "ready" ? imports.data?.buildId : undefined;
+  const activated =
+    activeBuild && activeBuild !== baseline && !imports.data?.stale;
   function addFiles(list: FileList | null) {
     const picked = Array.from(list ?? []).filter(
       (file) =>
         file.name.toLowerCase().endsWith(".csv") || file.type === "text/csv",
     );
+    setPreviewReady(false);
     setFiles(picked);
     setPreviews([]);
     setOutcomes({});
@@ -314,6 +336,7 @@ function ImportForm({ listPage }: { listPage: number }) {
         <p className="dropzone-title">Drop IBKR Flex CSV files here</p>
         <p className="muted">or choose them from your computer</p>
         <input
+          ref={input}
           type="file"
           multiple
           accept=".csv,text/csv"
@@ -332,15 +355,40 @@ function ImportForm({ listPage }: { listPage: number }) {
           </ul>
         ) : null}
       </section>
-      <p>
-        <button
-          type="button"
-          className="primary"
-          onClick={onConfirm}
-          disabled={busy || files.length === 0}
-        >
-          Confirm import
-        </button>
+      <p className="action-row">
+        {result ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (input.current) {
+                input.current.value = "";
+                input.current.click();
+              }
+            }}
+          >
+            Choose more files
+          </button>
+        ) : (
+          <>
+            {!previewReady && (
+              <button
+                type="button"
+                disabled={busy || !files.length}
+                onClick={() => onConfirm(true)}
+              >
+                Preview files
+              </button>
+            )}
+            <button
+              type="button"
+              className="primary"
+              onClick={() => onConfirm()}
+              disabled={busy || files.length === 0}
+            >
+              Confirm import
+            </button>
+          </>
+        )}
         {files.length === 0 && !busy ? (
           <span className="muted">
             {" "}
@@ -348,6 +396,12 @@ function ImportForm({ listPage }: { listPage: number }) {
           </span>
         ) : null}
       </p>
+      {previewReady && (
+        <p role="status">
+          Preview ready. Review the counts and warnings below before confirming.
+          No files have been committed.
+        </p>
+      )}
       {busy ? (
         <ol className="steps" aria-label="Import progress">
           {STEPS.map((entry) => (
@@ -365,30 +419,57 @@ function ImportForm({ listPage }: { listPage: number }) {
 
       {error !== null ? <ErrorPanel message={error} /> : null}
       {result !== null ? (
-        <div className="success-panel">
+        <div className={activated ? "success-panel" : "card"}>
           <p data-testid="import-result" role="status">
             {result}
+            {activated ? " Build complete." : ""}
           </p>
-          <Link to="/journal">See your strategies →</Link>
-          {baseline &&
-            imports.status === "ready" &&
-            imports.data?.buildId &&
-            baseline !== imports.data.buildId && (
-              <>
-                {" · "}
-                <Link
-                  to={`/maintenance?compare=${encodeURIComponent(baseline)}`}
-                >
-                  Compare retained builds
-                </Link>
-              </>
-            )}
+          {imports.status === "loading" && (
+            <Loading label="Checking the active build…" />
+          )}
+          {imports.status === "error" && (
+            <p>
+              Could not confirm the active build. Retry the imports list below.
+            </p>
+          )}
+          {imports.status === "ready" && !activated && (
+            <div role="alert">
+              <p>
+                {!activeBuild
+                  ? "No build is active."
+                  : activeBuild === baseline
+                    ? "The active build has not changed."
+                    : "The active build is stale."}{" "}
+                Your files are saved. Run a full rebuild to refresh the journal.
+              </p>
+              <a href="/maintenance#rebuild">Go to rebuild</a>
+            </div>
+          )}
+          {activated && (
+            <div className="action-row">
+              <Link to="/dashboard">Open dashboard</Link>
+              <Link to="/journal">See your strategies →</Link>
+            </div>
+          )}
+          {activated && baseline === undefined && (
+            <p>
+              The previous build could not be checked. Comparison unavailable.
+            </p>
+          )}
+          {baseline && activeBuild && activated && (
+            <ImportChanges
+              key={baseline + activeBuild}
+              baseline={baseline}
+              active={activeBuild}
+              refresh={imports.reload}
+            />
+          )}
         </div>
       ) : null}
 
       {previews.length > 0 ? (
         <div data-testid="import-preview" className="preview">
-          <h3>Import preview</h3>
+          <h3>{result ? "File results" : "Import preview"}</h3>
           {previews.map((preview, index) => (
             <div key={preview.id}>
               <h4>{files[index]?.name}</h4>
@@ -400,12 +481,17 @@ function ImportForm({ listPage }: { listPage: number }) {
                     (preview.committable ? "Validated" : "Not committable")}
                 </span>{" "}
                 <span className="badge">
-                  {preview.counts.executions} executions
+                  {preview.counts.executions} execution
+                  {preview.counts.executions === 1 ? "" : "s"}
                 </span>{" "}
-                <span className="badge">{preview.counts.lots} lots</span>{" "}
+                <span className="badge">
+                  {preview.counts.lots} lot
+                  {preview.counts.lots === 1 ? "" : "s"}
+                </span>{" "}
                 {preview.counts.cashTransactions > 0 && (
                   <span className="badge">
-                    {preview.counts.cashTransactions} cash evidence rows
+                    {preview.counts.cashTransactions} cash evidence row
+                    {preview.counts.cashTransactions === 1 ? "" : "s"}
                   </span>
                 )}{" "}
                 <span
@@ -486,6 +572,13 @@ function ImportForm({ listPage }: { listPage: number }) {
   );
 }
 
+export function importRowNumber(query: URLSearchParams) {
+  const raw = query.get("row");
+  if (!query.get("import") || !raw || !/^\d+$/.test(raw)) return null;
+  const row = Number(raw);
+  return Number.isSafeInteger(row) && row > 0 ? row : null;
+}
+
 function ImportSource({
   selectedImport,
   listPage,
@@ -495,7 +588,7 @@ function ImportSource({
 }) {
   const query = useQuery();
   const page = pageNumber(query.get("page"));
-  const selectedRow = Number(query.get("row"));
+  const selectedRow = importRowNumber(query);
   const summary = useJson(
     `/api/imports/${encodeURIComponent(selectedImport)}`,
     ImportSummarySchema,
@@ -511,7 +604,7 @@ function ImportSource({
       {summary.error && (
         <ErrorPanel message={summary.error.message} onRetry={summary.reload} />
       )}
-      {query.has("row") ? (
+      {selectedRow !== null ? (
         <>
           <Link
             to={`/imports?import=${encodeURIComponent(selectedImport)}&page=${page}&listPage=${listPage}`}

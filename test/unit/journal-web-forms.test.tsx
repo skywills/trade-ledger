@@ -158,8 +158,26 @@ describe("CSV imports", () => {
   };
   const second = { ...first, id: "b" };
   function upload() {
-    api.remote.mockReturnValue(
-      ready({ page: 1, items: [], total: 0, buildId: "new" }),
+    api.remote.mockImplementation((url: string) =>
+      url.endsWith("/summary")
+        ? ready({
+            before: {
+              id: "old/build",
+              groups: [
+                { account: "A", currency: "USD", brokerPnl: "0.1000001" },
+                { account: "B", currency: "MYR", brokerPnl: null },
+              ],
+            },
+            after: {
+              id: "new",
+              groups: [
+                { account: "A", currency: "USD", brokerPnl: "0.3000002" },
+                { account: "C", currency: "EUR", brokerPnl: "-2.50" },
+              ],
+            },
+            changedExecutions: 2,
+          })
+        : ready({ page: 1, items: [], total: 0, buildId: "new" }),
     );
     api.read.mockResolvedValue({ buildId: "old/build" });
     api.upload.mockResolvedValue({ previews: [first, second] });
@@ -200,9 +218,15 @@ describe("CSV imports", () => {
       signal: expect.any(AbortSignal),
     });
     expect(view.html()).toContain(
-      "Already imported (duplicate). Import complete.",
+      "Import complete. New files: 1. Already imported: 1. Build complete.",
     );
-    expect(view.html()).toContain("/maintenance?compare=old%2Fbuild");
+    expect(view.html()).toContain(
+      "/maintenance?compare=old%2Fbuild&amp;expectedBuildId=new",
+    );
+    expect(view.html()).toContain("2 executions changed");
+    expect(view.html()).toContain("A · USD</dt><dd>+0.2000001");
+    expect(view.html()).toContain("B · MYR</dt><dd>Unavailable");
+    expect(view.html()).toContain("C · EUR</dt><dd>-2.5");
     expect(api.reload).toHaveBeenCalledOnce();
   });
   it("stops the whole batch when one preview is invalid", async () => {

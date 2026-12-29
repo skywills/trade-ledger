@@ -1,13 +1,19 @@
 import { useRef, useState } from "react";
-import { ModelsResponseSchema } from "../../shared/api.js";
 import {
   SendMessageResponseSchema,
   ThreadEnvelopeSchema,
 } from "../../shared/chat-api.js";
-import { ApiError, JournalEnvelope, requestJson, useJson } from "../api.js";
+import {
+  ApiError,
+  ImportsEnvelope,
+  JournalEnvelope,
+  requestJson,
+  useJson,
+} from "../api.js";
 import { ErrorPanel, Loading } from "../components.js";
 import { useAgentDraft } from "../insights/AgentDraft.js";
-import { navigate } from "../navigation.js";
+import { Link, navigate, useLocation } from "../navigation.js";
+import { useDefaultModel } from "../useDefaultModel.js";
 import { Composer, type DraftMessage } from "./Composer.js";
 
 const SUGGESTIONS = [
@@ -23,24 +29,6 @@ type Model = {
   mode: string;
   ready: boolean;
 };
-
-function useDefaultModel() {
-  const models = useJson("/api/models", ModelsResponseSchema);
-  const profile = models.data?.profiles.find(
-    (p) => p.id === models.data?.defaultProfileId,
-  );
-  if (profile === undefined) return { model: null, models };
-  const ready = profile.enabled && profile.compatibility.status === "verified";
-  return {
-    model: {
-      name: profile.name,
-      modelId: profile.modelId,
-      mode: profile.mode,
-      ready,
-    },
-    models,
-  };
-}
 
 function StatusLine({ model }: { model: Model }) {
   const journal = useJson("/api/journal?pageSize=1", JournalEnvelope);
@@ -58,6 +46,63 @@ function StatusLine({ model }: { model: Model }) {
         </span>
       ) : null}
     </p>
+  );
+}
+
+function JournalStart() {
+  const imports = useJson("/api/imports?pageSize=1", ImportsEnvelope);
+  if (imports.error)
+    return (
+      <ErrorPanel
+        message="Could not check your journal."
+        onRetry={imports.reload}
+      />
+    );
+  if (!imports.data) return <Loading label="Checking journal…" />;
+  const { buildId, total } = imports.data;
+  return (
+    <section className="journal-start card">
+      <h2>
+        {buildId
+          ? "Your journal"
+          : total
+            ? "Finish building your journal"
+            : "Start your trade journal"}
+      </h2>
+      {buildId ? (
+        <Link className="button-link" to="/dashboard">
+          Open dashboard
+        </Link>
+      ) : total ? (
+        <>
+          <p>Your files are saved. Run a full rebuild to see your trades.</p>
+          <a className="button-link" href="/maintenance#rebuild">
+            Go to rebuild
+          </a>
+        </>
+      ) : (
+        <>
+          <p>
+            Choose an IBKR Flex CSV to review trades and performance locally.
+          </p>
+          <Link className="button-link" to="/imports">
+            Import IBKR Flex CSV
+          </Link>
+          <details>
+            <summary>How to get started</summary>
+            <p>
+              Export your IBKR Flex query in CSV format with trade executions.
+              Choose the file in Imports, preview the rows, then confirm to
+              build your journal.
+            </p>
+          </details>
+        </>
+      )}
+      <p className="muted">
+        Agent chat is optional.{" "}
+        <a href="/maintenance#model-profiles">Set up a model</a>
+      </p>
+    </section>
   );
 }
 
@@ -124,6 +169,7 @@ function CloudConsent({
 /** The landing page: one input, a few suggested questions, and model status. */
 export function AgentHome({ onStarted }: { onStarted: () => void }) {
   const { model, models } = useDefaultModel();
+  const { pathname } = useLocation();
   const [draft, setDraft] = useAgentDraft();
   const [cloudConfirmed, setCloudConfirmed] = useState(false);
   const cloud = model?.mode === "cloud";
@@ -142,6 +188,22 @@ export function AgentHome({ onStarted }: { onStarted: () => void }) {
         : new Error("Could not start a conversation.");
     }
   };
+  if (pathname === "/" && !model?.ready)
+    return (
+      <div className="journal-entry">
+        {models.status === "loading" ? (
+          <Loading label="Checking your journal…" />
+        ) : (
+          <JournalStart />
+        )}
+        {models.error && (
+          <ErrorPanel
+            message="Could not check Agent availability."
+            onRetry={models.reload}
+          />
+        )}
+      </div>
+    );
   return (
     <section className="agent-home" aria-labelledby="agent-home-title">
       <div className="agent-hero">

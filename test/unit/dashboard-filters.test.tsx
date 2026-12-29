@@ -1,7 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { aggregateAnalytics } from "../../src/server/analytics/aggregate.js";
-import { DashboardFilters } from "../../src/web/dashboard/DashboardFilters.js";
+import {
+  DashboardFilters,
+  ScopeWarning,
+} from "../../src/web/dashboard/DashboardFilters.js";
 import { readDashboardQuery } from "../../src/web/dashboard/query.js";
 import { execution, snapshot } from "../fixtures/analytics.js";
 
@@ -16,15 +19,15 @@ it("shows the explicit currency and explains a mismatch without removing the sel
     "overview",
     "2026-01-01",
   );
-  const html = renderToStaticMarkup(
-    <DashboardFilters
-      view="overview"
-      data={aggregateAnalytics(s, state.query)}
-      state={state}
-    />,
-  );
+  const props = {
+    view: "overview" as const,
+    data: aggregateAnalytics(s, state.query),
+    state,
+  };
+  const html = renderToStaticMarkup(<DashboardFilters {...props} />);
+  const warning = renderToStaticMarkup(<ScopeWarning {...props} />);
   expect(html).toContain("All accounts");
-  expect(html).toContain("Account A has no EUR activity");
+  expect(warning).toContain("Account A has no EUR activity");
   expect(html).toContain(">EUR</option>");
   expect(html).toContain(">USD</option>");
 });
