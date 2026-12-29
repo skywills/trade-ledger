@@ -13,9 +13,10 @@ acceptance checks map to tests, see [`docs/TEST-PLAN.md`](docs/TEST-PLAN.md).
 
 ## Dashboard and analytics
 
-Open **Dashboard** for four views.
+Open **Dashboard** for five views.
 
 - **Overview** (`/dashboard`): realized P&L, win rate, closed/current-open counts, cumulative/monthly trends, strategy and underlying attribution, and recent trades.
+- **Open Positions** (`/dashboard/open-positions`) lists current holdings and their supporting records.
 - **Analysis** (`/dashboard/analysis`): performance and transaction sections, exact symbol/underlying/type/asset-class filters, outcome/group drill-downs, and paginated source-linked records.
 - **Insights** (`/dashboard/insights`) shows expectancy, realized reward/risk, holding periods, a closing calendar, option cash flow, assignments, Wheel campaigns and saved review trends. See [metric definitions](docs/analytics.md#insights).
 - **Reports** (`/dashboard/reports`): period reviews, data-quality notes, saved reviews and draft notes, and browser Print / Save as PDF.
