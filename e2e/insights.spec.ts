@@ -47,7 +47,7 @@ test("compares builds, checks quality and retrieves saved reports after reload",
   await page.goto("/review");
   await page.getByText("Journal quality", { exact: true }).click();
   await expect(page.getByText(/Executions missing broker P&L/)).toBeVisible();
-  await page.goto("/dashboard/reports?preset=all&currency=USD");
+  await page.goto("/dashboard/reports?preset=all&currency=USD&unit=strategy");
   await page
     .getByRole("combobox", { name: "Period", exact: true })
     .selectOption("this-week");
@@ -62,15 +62,44 @@ test("compares builds, checks quality and retrieves saved reports after reload",
   await expect(page.getByText("Review saved.")).toBeVisible();
   await page.getByLabel("Unsaved review notes").fill("New draft");
   await expect(page.getByText("Review saved.")).toHaveCount(0);
-  await page.getByRole("button",{name:"Draft report question"}).click();
+  await page.getByRole("button", { name: "Draft report question" }).click();
   await expect(page).toHaveURL(/\/chat$/);
   await page.goBack();
-  await expect(page.getByLabel("Unsaved review notes")).toHaveValue("New draft");
+  await expect(page.getByLabel("Unsaved review notes")).toHaveValue(
+    "New draft",
+  );
   await expect(page.getByLabel("Trade thesis")).toHaveValue("Spread entry");
   await page.reload();
   await page.getByText(/Saved reviews \(1\)/).click();
   await expect(page.getByText("Watch the exit")).toBeVisible();
   await expect(page.getByText(/Spread entry/)).toBeVisible();
+  await page.goto("/dashboard/insights?preset=all&currency=USD&unit=strategy");
+  await expect(
+    page.getByRole("heading", { name: "Holding periods" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "Option premium income" }),
+  ).toContainText("AXON");
+  await expect(
+    page.getByRole("heading", { name: "Assignments" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Wheel performance" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "Review discipline" }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByRole("link", { name: /2026-09-25/ }).click();
+  await expect(page).toHaveURL(/date=2026-09-25/);
+  await expect(
+    page.getByRole("table").filter({ hasText: "AXON" }).first(),
+  ).toBeVisible();
   const reset = await request.post("/api/maintenance/reset", {
     headers,
     data: { confirmation: "RESET" },

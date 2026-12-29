@@ -1,12 +1,15 @@
 import type { FastifyInstance } from "fastify";
 import { aggregateAnalytics } from "../analytics/aggregate.js";
 import { serializeAnalyticsCsv } from "../analytics/csv.js";
-import { selectAnalyticsDetails } from "../analytics/details.js";
+import { checkBuild, selectAnalyticsDetails } from "../analytics/details.js";
+import { performanceInsights } from "../analytics/insights.js";
 import {
+  invalid,
   parseAnalyticsQuery,
   parseDetailQuery,
   parseExportQuery,
 } from "../analytics/query.js";
+import { resolveScope } from "../analytics/scope.js";
 import { readAnalyticsSnapshot } from "../analytics/snapshot.js";
 import type { Store } from "../storage/database.js";
 export async function registerAnalyticsRoutes(
@@ -16,6 +19,18 @@ export async function registerAnalyticsRoutes(
   app.get("/api/analytics", (request) => {
     const q = parseAnalyticsQuery(request.query);
     return aggregateAnalytics(readAnalyticsSnapshot(store), q);
+  });
+  app.get("/api/analytics/insights", (request) => {
+    const { expectedBuildId, ...raw } = request.query as Record<
+      string,
+      unknown
+    >;
+    const q = parseAnalyticsQuery(raw);
+    if (typeof expectedBuildId !== "string" || !expectedBuildId)
+      invalid("Supply the expected build ID.");
+    const snapshot = readAnalyticsSnapshot(store);
+    checkBuild(snapshot, expectedBuildId);
+    return performanceInsights(store, resolveScope(snapshot, q));
   });
   app.get("/api/analytics/details", (request) => {
     const q = parseDetailQuery(request.query);

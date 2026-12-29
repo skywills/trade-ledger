@@ -19,7 +19,7 @@ export function queryString(query: object): string {
     if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
   return p.toString();
 }
-function useResource<T>(
+export function useResource<T>(
   path: string | null,
   schema: z.ZodType<T>,
 ): RemoteState<T> {

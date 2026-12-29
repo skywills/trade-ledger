@@ -12,6 +12,7 @@ import { DashboardFilters, DashboardScopeChips } from "./DashboardFilters.js";
 import { DataQuality } from "./DataQuality.js";
 import { DetailTable } from "./DetailTable.js";
 import { ExportButton } from "./ExportButton.js";
+import { Insights } from "./Insights.js";
 import { Overview } from "./Overview.js";
 import {
   type DashboardView,
@@ -145,26 +146,31 @@ export function DashboardPage({
         </span>
       </div>
       <nav className="dashboard-tabs" aria-label="Dashboard views">
-        {(["overview", "open-positions", "analysis", "reports"] as const).map(
-          (v) => (
-            <Link
-              key={v}
-              to={dashboardHref(
-                v,
-                v === view ? state : { ...state, detail: {} },
-              )}
-              aria-current={view === v ? "page" : undefined}
-            >
-              {v === "overview"
-                ? "Overview"
-                : v === "open-positions"
-                  ? "Open Positions"
-                  : v === "analysis"
-                    ? "Analysis"
+        {(
+          [
+            "overview",
+            "open-positions",
+            "analysis",
+            "insights",
+            "reports",
+          ] as const
+        ).map((v) => (
+          <Link
+            key={v}
+            to={dashboardHref(v, v === view ? state : { ...state, detail: {} })}
+            aria-current={view === v ? "page" : undefined}
+          >
+            {v === "overview"
+              ? "Overview"
+              : v === "open-positions"
+                ? "Open Positions"
+                : v === "analysis"
+                  ? "Analysis"
+                  : v === "insights"
+                    ? "Insights"
                     : "Reports"}
-            </Link>
-          ),
-        )}
+          </Link>
+        ))}
       </nav>
       <DashboardScopeChips state={state} view={view} data={data} />
       {openPositions && data?.buildId !== null ? (
@@ -235,6 +241,8 @@ export function DashboardPage({
                     Invalid position filters. Reset filters to continue.
                   </p>
                 )
+              ) : view === "insights" ? (
+                <Insights data={data} refresh={refreshAnalytics} />
               ) : view === "analysis" ? (
                 <Analysis
                   data={data}

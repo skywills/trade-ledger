@@ -13,10 +13,11 @@ acceptance checks map to tests, see [`docs/TEST-PLAN.md`](docs/TEST-PLAN.md).
 
 ## Dashboard and analytics
 
-Open **Dashboard** for three views:
+Open **Dashboard** for four views.
 
 - **Overview** (`/dashboard`): realized P&L, win rate, closed/current-open counts, cumulative/monthly trends, strategy and underlying attribution, and recent trades.
 - **Analysis** (`/dashboard/analysis`): performance and transaction sections, exact symbol/underlying/type/asset-class filters, outcome/group drill-downs, and paginated source-linked records.
+- **Insights** (`/dashboard/insights`) shows expectancy, realized reward/risk, holding periods, a closing calendar, option cash flow, assignments, Wheel campaigns and saved review trends. See [metric definitions](docs/analytics.md#insights).
 - **Reports** (`/dashboard/reports`): period reviews, data-quality notes, saved reviews and draft notes, and browser Print / Save as PDF.
 
 Choose one currency and either broker-reported or reconstructed P&L. Closed-trade performance uses the strategy close date; transaction activity uses execution dates. Current-open counts describe the active build, even when viewing an older period. Missing amounts remain unavailable and coverage is shown. Fees/credits retain their signs and are not subtracted again from P&L. Cumulative P&L and realized drawdown are closed-trade measures, not account equity or unrealized valuation.
@@ -27,7 +28,7 @@ Filters are preserved in the URL. CSV exports cover the full selected scope rath
 
 - **Maintenance → Compare builds** shows a retained build alongside the active build. Totals cover all dates, grouped by account and currency. Open an execution to see the old and new allocation slices and source rows. The comparison leaves the active build unchanged. Decisions between the two watermarks are listed separately.
 - **Review → Journal quality** lists build issues, quarantines, incomplete lifecycles, estimates, basis reconciliation, missing broker amounts and overlapping imports. The same execution can have multiple sources. Check the linked rows before treating overlap as duplication.
-- **Dashboard → Reports** supports daily, Monday–Sunday weekly, monthly and custom periods. Save notes, a thesis, an exit rationale, a mistake category, a discipline rating and tags. Each save creates a dated snapshot with the build, scope, closed count, P&L and missing count. **Saved reviews** shows history across scopes. Reopening a scope uses the current build. Leaving Reports discards unsaved drafts.
+- **Dashboard → Reports** supports daily, Monday–Sunday weekly, monthly and custom periods. Save notes, a thesis, an exit rationale, a mistake category, a discipline rating and tags. Each distinct review creates a dated snapshot with the build, scope, closed count, P&L and missing count. **Saved reviews** shows history across scopes. Reopening a scope uses the current build. Saving identical content for the same scope and build returns the original snapshot. Drafts survive a trip to Agent and back. Reloading or navigating to another non-report screen discards them.
 - **Draft question** buttons prepare editable Agent messages from comparisons, reports, reviews, quality findings and lifecycle details. Review the included evidence before sending. Long excerpts are marked when truncated. A verified default model is required to send. Existing cloud consent and action approvals still apply.
 
 The first startup upgrades the journal to SQLite schema 10. Create a backup before upgrading if you may need to run an older application version. Saved reviews are included in the database backup and removed when you reset journal data.

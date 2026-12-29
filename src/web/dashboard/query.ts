@@ -9,6 +9,7 @@ import {
 export type DashboardView =
   | "overview"
   | "analysis"
+  | "insights"
   | "reports"
   | "open-positions";
 const presets = [

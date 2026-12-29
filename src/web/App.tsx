@@ -47,6 +47,7 @@ function renderRoute(pathname: string, reportDrafts: Map<string, string>) {
       return segments.length <= 2 &&
         (second === undefined ||
           second === "analysis" ||
+          second === "insights" ||
           second === "open-positions" ||
           second === "reports") ? (
         <DashboardPage

@@ -1,0 +1,59 @@
+.closing-calendar .dashboard-panel-heading {
+  flex-wrap: wrap;
+}
+.day-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(2px, 0.4vw, 7px);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.day-grid > * {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: var(--text-muted);
+}
+.day-grid a,
+.day-grid .no-close {
+  border-radius: var(--radius-sm);
+  min-height: 44px;
+  background: var(--surface-2);
+}
+.day-grid a {
+  text-decoration: none;
+  flex-wrap: wrap;
+  gap: 2px;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+.day-grid .profit {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.day-grid .loss {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.day-grid .profit.strong {
+  background: var(--success);
+  color: var(--surface);
+}
+.day-grid .loss.strong {
+  background: var(--danger);
+  color: var(--surface);
+}
+.day-grid .unknown {
+  border-style: dashed;
+}
+.day-grid a:hover,
+.day-grid a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (max-width: 480px) {
+  .day-grid a {
+    flex-direction: column;
+    font-size: var(--text-xs);
+  }
+}

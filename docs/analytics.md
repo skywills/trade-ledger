@@ -29,3 +29,14 @@ Run `node --import tsx scripts/benchmark-analytics.ts` from the repository root 
 | 10,000 | 1,407.81 → 3.80 | 1,947.96 → 106.37 | 1,039.54 → 24.95 | 3,427.92 → 219.62 | 4,237.73 → 134.38 |
 
 Full slices select the only member per execution. Split slices select one of two equal members. The other measurements use strategy mode with one close per day and 500 underlying symbols. All fixtures are synthetic and in memory. The benchmark excludes SQLite, HTTP and rendering, and has no pass or fail threshold.
+
+## Insights
+
+Open **Dashboard → Insights** or request `GET /api/analytics/insights` with the dashboard filters and `expectedBuildId` from the matching analytics response. Refresh the dashboard if the build changes.
+
+- **Expectancy** divides closed P&L by the number of closes with known P&L, including breakevens. **Reward / risk** divides the average win by the absolute average loss using unrounded totals. It requires both wins and losses and describes historical results.
+- **Holding periods** count calendar days from opening to closing. Missing, invalid or reversed dates are excluded from durations. A dated close with missing P&L still contributes to duration and closed count.
+- **Closing calendar** groups closes by date. Select a day to inspect its rows in Analysis. The signs show the known result, darker cells reach half the month's maximum absolute result, an asterisk marks incomplete coverage and a question mark indicates no known result.
+- **Option premium income** groups signed short opening and buyback net cash by account, underlying and option side on execution dates. Open positions can contribute. Mixed and unknown trade actions are excluded. Do not add these flows to realized P&L. Assignment rows link to source evidence when available.
+- **Wheel performance** requires lifecycle mode. Named campaigns take precedence. Automatic detection requires a short put assignment, linked shares and a later covered call within one lifecycle. Incomplete linkage can leave a sequence undetected. Open counts use current positions, while closed results use the selected period.
+- **Saved review trends** count snapshots across builds with exactly matching currency, account, P&L basis, reporting unit and trade filters. An all-account view counts all-account reviews only. The end date of the report determines period membership and month, falling back to the UTC save date. Changed snapshots for one period count separately. Recurring categories appear after two matching reviews, ignoring case and repeated whitespace.
