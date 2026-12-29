@@ -44,6 +44,14 @@ Basis-reconciled broker P&L is disclosed separately from estimated P&L: matched
 opening costs reconcile to the broker total, so those lifecycles are not counted
 in the estimated warning tier.
 
+## Lifecycle pages and P&L differences
+
+**Lifecycles** shows 25 rows per page. Next and Previous keep the active build ID in the URL. If another build becomes active, choose **Retry** to return to the first page of current results. Pending connections, issues and campaigns can refer to cycles outside the visible page.
+
+Open **Review → Journal quality → P&L differences** to inspect the exact reconstructed amount minus broker P&L. When a strategy and lifecycle have the same allocation evidence and amounts, one finding links to both. Expand **Allocated fills** to inspect the account, date, symbol, signed quantity, allocated cash and original import rows. A split fill represents part of a source execution. Older warnings without retained evidence remain visible. These diagnostics do not change the journal or determine which amount is correct.
+
+See [lifecycle API scope and performance](docs/large-benchmark.md#lifecycle-pages) for request parameters and measurement limits.
+
 ## Reviewing covered-call connections
 
 **Review** and **Lifecycles** group related call fills into one connection review.

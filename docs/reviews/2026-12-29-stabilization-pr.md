@@ -52,3 +52,13 @@ A 10,000-execution CPU profile showed repeated work in closing exposure and conn
 A repeat of the 50,000-execution single-fill case on `b0d408a` took 46.738 seconds to rebuild. Strategy and lifecycle Insights took 1.614 and 1.740 seconds respectively. The earlier same-size build took 54.626 seconds after the ordering and index changes, and exceeded five minutes before them. Other workloads ran concurrently, so these observations do not isolate the effect of one optimization.
 
 Prioritize a paginated lifecycle list with on-demand details. The 100,000-execution single-fill case returned 69,262,572 bytes in one lifecycle response. Its 442.140-second rebuild predates the final connected-lot optimization. Profile the remaining per-symbol exposure checks and journals with ambiguous timestamps before setting latency targets.
+
+## Phase 8 follow-up
+
+The browser now pages lifecycle rows, pins subsequent requests to the build and keeps pending connections and issue links available across pages. The original unpaged endpoint remains available for existing callers. The grouped close matcher computes exposure once per close and reuses it for compatible candidates, basis matching and FIFO. The result is discarded before processing the next close.
+
+Rerunning the two masked journals after these changes preserved the ledger checks and diagnostic counts above. The two annual P&L warnings represent one set of option fills attributed to a strategy and its lifecycle. Neither fill was split or sourced from overlapping imports. The allocated net cash agrees with the reconstructed result. The difference from the broker remains unexplained. Review → Journal quality → P&L differences now shows the signed difference, the owner links and the allocated fills together. The two original warnings remain available.
+
+See [lifecycle paging and benchmark notes](../large-benchmark.md#lifecycle-pages) for scope and remaining performance limitations.
+
+Phase 8 verification supersedes the earlier test counts. Vitest passed 1,361 tests in 138 files. Line coverage reached 82.93% and branch coverage reached 69.48%. The added component tests exercise form actions and rendered output with mocked hooks. Chromium passed 144 tests separately, including navigation after the active build changes. The compiled application and Docker smoke tests passed. TypeScript and Biome passed with the same three CSS warnings and 30 informational diagnostics.
