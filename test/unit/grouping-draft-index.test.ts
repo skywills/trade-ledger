@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
-import type { GroupingContext } from "../../src/server/strategies/grouping-context.js";
+import { describe, expect, it, vi } from "vitest";
+import {
+  createGroupingContext,
+  type GroupingContext,
+} from "../../src/server/strategies/grouping-context.js";
 import { draftsHolding } from "../../src/server/strategies/grouping-draft-index.js";
 import {
   addLeg,
@@ -11,6 +14,7 @@ import {
   call as baseCall,
   put as basePut,
   execution,
+  fixture,
 } from "../fixtures/lifecycles.js";
 
 // IBKR option symbols carry the full contract, so put and call differ.
@@ -81,4 +85,26 @@ describe("draftsHolding (close-matching candidate index)", () => {
     );
     expect(draftsHolding(context, call).map((d) => d.id)).toEqual(["a"]);
   });
+});
+
+it("indexes only the newly written legs as the grouping context grows", () => {
+  const context = createGroupingContext(fixture([]).ledger, [], () => "id");
+  const make = (id: string) => context.draftFor(id, "A", "USD");
+  const first = make("first");
+  addLeg(first, legOf(execution("p", put, "-1", "15", 1, "open"), "open"));
+  const visits = vi.spyOn(context.drafts, "values");
+  expect(draftsHolding(context, call)).toEqual([]);
+  for (let index = 0; index < 100; index++) {
+    const draft = make(String(index));
+    addLeg(
+      draft,
+      legOf(execution(`p${index}`, put, "-1", "15", 1, "open"), "open"),
+    );
+    expect(draftsHolding(context, call)).toEqual([]);
+  }
+  const last = make("last");
+  addLeg(last, legOf(execution("c", call, "-1", "15", 1, "open"), "open"));
+  addLeg(first, legOf(execution("c2", call, "-1", "15", 1, "open"), "open"));
+  expect(draftsHolding(context, call)).toEqual([first, last]);
+  expect(visits.mock.calls.length).toBeLessThanOrEqual(1);
 });

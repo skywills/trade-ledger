@@ -8,6 +8,7 @@ import type {
   SourceRef,
 } from "../../shared/domain.js";
 import { type ResolveId, sourceKey } from "./grouping-common.js";
+import { registerDraft } from "./grouping-draft-index.js";
 import {
   emptyDraft,
   makeIssue,
@@ -106,6 +107,7 @@ export function createGroupingContext(
         pushDraftIssue(incompatible, issue);
         addIssue(issue);
         drafts.set(splitId, incompatible);
+        registerDraft(drafts, incompatible);
         return incompatible;
       }
       if (existing.account === "") existing.account = account;
@@ -116,6 +118,7 @@ export function createGroupingContext(
     draft.account = account;
     draft.currency = currency;
     drafts.set(id, draft);
+    registerDraft(drafts, draft);
     return draft;
   };
 

@@ -11,6 +11,29 @@ function precedes(left: Execution, right: Execution): boolean {
   return chronology === 0 ? left.key < right.key : chronology < 0;
 }
 
+/** A timed fill compares to itself. Date-only and malformed values don't.
+ * Absolute instants, one named wall clock, or one report's unzoned wall
+ * clock each give a total order. Never sort a mixture of those frames. */
+function oneClock(rows: readonly Execution[]): boolean {
+  const first = rows[0];
+  if (!first) return true;
+  const offset = /(?:Z|[+-]\d{2}:?\d{2})$/;
+  const absolute = offset.test(first.rawDateTime.trim());
+  const report = first.sources[0]?.importId;
+  return rows.every((row) => {
+    if (
+      offset.test(row.rawDateTime.trim()) !== absolute ||
+      compareExecutionTime(row, row) !== 0
+    )
+      return false;
+    if (absolute) return true;
+    if (row.timezone !== first.timezone) return false;
+    return (
+      row.timezone !== null || row.sources.some((s) => s.importId === report)
+    );
+  });
+}
+
 /** Min-heap of execution indexes ordered by key. */
 class KeyHeap {
   private readonly items: number[] = [];
@@ -66,7 +89,8 @@ class KeyHeap {
  * when some executions cannot be compared safely. Ready executions leave in
  * key order, so the result is the key-smallest valid order.
  *
- * Each pair is compared once and the resulting edges kept in an n² bitset;
+ * For a single clock, sorting directly yields this same unique order.
+ * Otherwise each pair is compared once and the edges kept in an n² bitset;
  * the pairwise scan below recomputes them and is kept for inputs too large
  * for the bitset or with duplicate keys.
  */
@@ -74,11 +98,15 @@ export function orderByKnownChronology(
   executions: readonly Execution[],
 ): Execution[] {
   const n = executions.length;
-  if (
-    n > MAX_BITSET_EXECUTIONS ||
-    new Set(executions.map((e) => e.key)).size !== n
-  )
+  if (new Set(executions.map((e) => e.key)).size !== n)
     return orderByPairwiseScan(executions);
+  if (oneClock(executions))
+    return [...executions].sort(
+      (a, b) =>
+        compareExecutionTime(a, b) ||
+        (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+    );
+  if (n > MAX_BITSET_EXECUTIONS) return orderByPairwiseScan(executions);
   const words = Math.ceil(n / 32);
   const edges = new Uint32Array(n * words);
   const indegree = new Uint32Array(n);

@@ -71,3 +71,45 @@ describe("orderByKnownChronology", () => {
     }
   });
 });
+
+describe("fully comparable chronology", () => {
+  it.each(["offset", "zone", "report"])(
+    "matches the reference order with ties in one %s clock",
+    (frame) => {
+      for (let seed = 1; seed <= 40; seed++) {
+        const next = rng(seed);
+        const rows = Array.from({ length: 30 }, (_, i) => {
+          const e = randomExecution(i, next);
+          const hour = Math.floor(next() * 2) + 10;
+          const offset = frame === "offset" ? (i % 2 ? "-05:00" : "Z") : "";
+          return {
+            ...e,
+            timezone: frame === "zone" ? "America/New_York" : null,
+            sources: [{ importId: "shared", rowNumber: i + 1 }],
+            rawDateTime: `${e.date}T${hour}:00:00.00000000${i % 2}${offset}`,
+          };
+        });
+        expect(orderByKnownChronology(rows).map((e) => e.key)).toEqual(
+          orderByPairwiseScan(rows).map((e) => e.key),
+        );
+      }
+    },
+  );
+  it("avoids pairwise timestamp reads for one known clock", () => {
+    let reads = 0;
+    const rows = Array.from({ length: 512 }, (_, i) => {
+      const e = execution(String(i), call, "1", "0", 1 + (i % 28), "close");
+      return {
+        ...e,
+        timezone: "America/New_York",
+        get rawDateTime() {
+          reads++;
+          return e.rawDateTime.slice(0, -1);
+        },
+      };
+    });
+    const sorted = orderByKnownChronology(rows);
+    expect(sorted).toHaveLength(rows.length);
+    expect(reads).toBeLessThan(rows.length * 60);
+  });
+});
