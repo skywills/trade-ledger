@@ -91,6 +91,14 @@ const Finding = z.object({
       event: z.string().nullable(),
       assetClass: z.string().nullable(),
       split: z.boolean().nullable(),
+      basisCheck: z
+        .object({
+          basis: z.string(),
+          reported: z.string(),
+          residual: z.string(),
+        })
+        .nullable()
+        .default(null),
       sources: z.array(Source),
     }),
   ),

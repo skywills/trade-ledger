@@ -32,14 +32,38 @@ export function reconciliationFindings(
       difference: new Money(c.reconstructedPnl).minus(c.brokerPnl).toFixed(),
       slices: c.slices.map((s) => {
         const e = byKey.get(s.executionKey);
+        const split = e ? !new Money(s.quantity).eq(e.quantity) : null;
+        // Only compare a whole closing fill to the original signed basis.
+        // Broker totals are evidence and must not be rewritten by this check.
+        const basisCheck =
+          e &&
+          !split &&
+          s.role === "close" &&
+          e.action === "close" &&
+          e.event === "trade" &&
+          e.instrument.assetClass === "OPT" &&
+          e.currency === c.currency &&
+          e.basis !== null &&
+          e.brokerPnl !== null &&
+          new Money(s.netCash).eq(e.netCash)
+            ? {
+                basis: e.basis,
+                reported: e.brokerPnl,
+                residual: new Money(e.netCash)
+                  .plus(e.basis)
+                  .minus(e.brokerPnl)
+                  .toFixed(),
+              }
+            : null;
         return {
           ...s,
+          basisCheck,
           date: e?.date ?? null,
           symbol: e?.instrument.symbol ?? null,
           account: e?.account ?? null,
           event: e?.event ?? null,
           assetClass: e?.instrument.assetClass ?? null,
-          split: e ? !new Money(s.quantity).eq(e.quantity) : null,
+          split,
           sources: e?.sources ?? [],
         };
       }),

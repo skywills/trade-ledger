@@ -60,3 +60,60 @@ it("groups identical strategy and lifecycle evidence, explains split fills and p
   expect(missing).toContain("Execution unavailable");
   expect(missing).toContain("No retained breakdown");
 });
+
+it("separates a closing-row basis residual from opening cash precision without changing the broker result", () => {
+  const close = execution({
+    key: "close",
+    instrument: { ...execution().instrument, assetClass: "OPT" },
+    event: "trade",
+    action: "close",
+    quantity: "1",
+    netCash: "-20.03",
+    basis: "75.01",
+    brokerPnl: "54.90",
+  });
+  const issue: Issue = {
+    key: "gap",
+    code: "PNL_RECONCILIATION",
+    severity: "warning",
+    sources: [],
+    reconciliation: {
+      version: 1,
+      currency: "USD",
+      owners: [{ kind: "strategy", id: "s" }],
+      slices: [
+        {
+          executionKey: close.key,
+          role: "close",
+          quantity: "1",
+          netCash: close.netCash,
+        },
+      ],
+      brokerPnl: "54.90",
+      reconstructedPnl: "54.981",
+    },
+  };
+  const findings = (patch: Partial<typeof close>) =>
+    reconciliationFindings([issue], [{ ...close, ...patch }]);
+  expect(findings({})[0]).toMatchObject({
+    difference: "0.081",
+    brokerPnl: "54.90",
+    slices: [
+      { basisCheck: { basis: "75.01", reported: "54.90", residual: "0.08" } },
+    ],
+  });
+  expect(
+    renderToStaticMarkup(
+      <Reconciliation items={findings({})} buildId="active" />,
+    ),
+  ).toContain("0.08 USD");
+  for (const patch of [
+    { quantity: "2" },
+    { basis: null },
+    { brokerPnl: null },
+    { event: "assignment" as const },
+    { netCash: "-20.04" },
+    { currency: "EUR" },
+  ])
+    expect(findings(patch)[0]?.slices[0]?.basisCheck).toBeNull();
+});

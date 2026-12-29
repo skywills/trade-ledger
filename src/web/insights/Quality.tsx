@@ -116,6 +116,17 @@ export function Reconciliation({
                       · {s.role} {s.quantity} · Net cash {s.netCash}{" "}
                       {f.currency} {s.split && <strong>Split fill</strong>}{" "}
                       <Sources rows={s.sources} />
+                      {s.basisCheck && (
+                        <p>
+                          Closing row check · Net cash plus signed cost basis (
+                          {s.basisCheck.basis}) minus reported FIFO P&amp;L (
+                          {s.basisCheck.reported}) leaves{" "}
+                          <strong>
+                            {s.basisCheck.residual} {f.currency}
+                          </strong>
+                          .
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>
