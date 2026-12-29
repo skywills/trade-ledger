@@ -69,7 +69,35 @@ export const ComparisonSchema = z.object({
 });
 export type Comparison = z.infer<typeof ComparisonSchema>;
 export type BuildGroup = z.infer<typeof Summary>;
+const Finding = z.object({
+  key: z.string(),
+  owners: z.array(
+    z.object({ kind: z.enum(["strategy", "lifecycle"]), id: z.string() }),
+  ),
+  sources: z.array(Source),
+  currency: z.string().nullable(),
+  brokerPnl: z.string().nullable(),
+  reconstructedPnl: z.string().nullable(),
+  difference: z.string().nullable(),
+  slices: z.array(
+    z.object({
+      executionKey: z.string(),
+      role: z.enum(["open", "close"]),
+      quantity: z.string(),
+      netCash: z.string(),
+      date: z.string().nullable(),
+      account: z.string().nullable(),
+      symbol: z.string().nullable(),
+      event: z.string().nullable(),
+      assetClass: z.string().nullable(),
+      split: z.boolean().nullable(),
+      sources: z.array(Source),
+    }),
+  ),
+});
+export type ReconciliationFinding = z.infer<typeof Finding>;
 export const QualitySchema = z.object({
+  reconciliations: z.array(Finding).default([]),
   buildId: z.string().nullable(),
   stale: z.boolean(),
   missing: z.array(Evidence),

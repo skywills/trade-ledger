@@ -11,6 +11,7 @@ import { summarizePerformance } from "../analytics/performance.js";
 import { resolveScope } from "../analytics/scope.js";
 import { readAnalyticsSnapshot } from "../analytics/snapshot.js";
 import { compareBuilds, evidence } from "../builds/compare.js";
+import { reconciliationFindings } from "../review/reconciliation.js";
 import { type Store, write } from "../storage/database.js";
 
 export function registerInsightRoutes(app: FastifyInstance, store: Store) {
@@ -48,6 +49,7 @@ export function registerInsightRoutes(app: FastifyInstance, store: Store) {
     return {
       buildId,
       stale,
+      reconciliations: reconciliationFindings(projection?.issues ?? [], rows),
       missing: rows.filter((e) => e.brokerPnl === null).map(evidence),
       overlap: rows
         .filter((e) => new Set(e.sources.map((s) => s.importId)).size > 1)

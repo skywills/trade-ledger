@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { z } from "zod";
-import { QualitySchema } from "../../shared/insights.js";
+import {
+  QualitySchema,
+  type ReconciliationFinding,
+} from "../../shared/insights.js";
 import { useJson } from "../api.js";
 import { ErrorPanel, Loading } from "../components.js";
 import { Verify } from "../maintenance/BackupsPanel.js";
@@ -62,6 +65,68 @@ function BackupCheck() {
     </p>
   );
 }
+export function Reconciliation({
+  items,
+  buildId,
+}: {
+  items: ReconciliationFinding[];
+  buildId: string;
+}) {
+  return (
+    <Findings
+      title="P&L differences"
+      items={items}
+      render={(f) => (
+        <>
+          {f.difference === null ? (
+            <p>
+              No retained breakdown. Check the original rows or rebuild the
+              journal. <Sources rows={f.sources} />
+            </p>
+          ) : (
+            <>
+              <p>
+                <strong>
+                  {f.difference} {f.currency}
+                </strong>{" "}
+                · Reconstructed {f.reconstructedPnl} minus broker {f.brokerPnl}
+              </p>
+              {f.owners.map((o) => (
+                <p key={o.kind + o.id}>
+                  <Link
+                    to={`/${o.kind === "lifecycle" ? "lifecycles" : "strategies"}/${encodeURIComponent(o.id)}?expectedBuildId=${encodeURIComponent(buildId)}`}
+                  >
+                    View {o.kind} · {o.id}
+                  </Link>
+                </p>
+              ))}
+              <details>
+                <summary>Allocated fills ({f.slices.length})</summary>
+                <p>
+                  Compare the quantities and allocated cash with the broker
+                  rows. For futures, reconstruction uses proceeds, commission
+                  and taxes.
+                </p>
+                <ul>
+                  {f.slices.map((s, i) => (
+                    <li key={JSON.stringify([i, s.executionKey])}>
+                      {s.split === null
+                        ? "Execution unavailable"
+                        : `${s.date} · ${s.account} · ${s.symbol} · ${s.assetClass} · ${s.event}`}{" "}
+                      · {s.role} {s.quantity} · Net cash {s.netCash}{" "}
+                      {f.currency} {s.split && <strong>Split fill</strong>}{" "}
+                      <Sources rows={s.sources} />
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </>
+          )}
+        </>
+      )}
+    />
+  );
+}
 function Results() {
   const { data, error, reload } = useJson(
     "/api/insights/quality",
@@ -80,6 +145,11 @@ function Results() {
         Includes all accounts and dates. Overlapping evidence and missing
         amounts on opening fills may be expected.
       </p>
+      <p>
+        Identical strategy and lifecycle P&amp;L evidence appears once below.
+        The build issue list retains each warning.
+      </p>
+      <Reconciliation items={data.reconciliations} buildId={data.buildId} />
       <Findings
         title="Build issues and quarantines"
         items={data.issues}
