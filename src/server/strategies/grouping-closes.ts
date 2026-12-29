@@ -5,13 +5,11 @@ import { basisCloseAllocation } from "./grouping-basis.js";
 import { basisPnlShares } from "./grouping-basis-pnl.js";
 import {
   closeCandidates,
-  closingExposure,
   equivalentOpeningLot,
 } from "./grouping-close-candidates.js";
 import { orderByKnownChronology } from "./grouping-close-order.js";
 import { roleOf } from "./grouping-common.js";
 import type { GroupingContext } from "./grouping-context.js";
-import { draftsHolding } from "./grouping-draft-index.js";
 import {
   fifoCloseAllocation,
   fifoLegAmounts,
@@ -50,21 +48,19 @@ export function matchCloses(context: GroupingContext): Execution[] {
   const orderedCloseExecutions = orderByKnownChronology(closeExecutions);
   for (const close of orderedCloseExecutions) {
     const closeQuantity = availableOf(close).toFixed();
-    let candidates = closeCandidates(context, close, closeQuantity);
 
     const tradeId = close.brokerIds.TradeID;
     const lots = tradeId
       ? (lotsByTrade.get(lotKey(close.account, tradeId)) ?? [])
       : [];
-    const direction = signOf(closeQuantity);
-    const exposureCandidates = draftsHolding(context, close.instrument).filter(
-      (draft) => {
-        const exposure = closingExposure(context, draft, close);
-        return (
-          !exposure.isZero() && (exposure.isNegative() ? -1 : 1) !== direction
-        );
-      },
-    );
+    // Reported lots resolve against inventory before retained manual slices.
+    const {
+      candidates: compatible,
+      exposures,
+    }: ReturnType<typeof closeCandidates> = lots.length
+      ? { candidates: [], exposures: new Map() }
+      : closeCandidates(context, close, closeQuantity);
+    const exposureCandidates = [...exposures.keys()];
     const equivalent =
       lots.length === 0 && exposureCandidates.length > 1
         ? equivalentOpeningLot(
@@ -74,7 +70,7 @@ export function matchCloses(context: GroupingContext): Execution[] {
             executionByKey,
           )
         : undefined;
-    if (equivalent !== undefined) candidates = [equivalent];
+    const candidates = equivalent === undefined ? compatible : [equivalent];
     // Even when strategy ownership is certain, basis can identify which
     // option fill remains available for the next close.
     const singleOwner =
@@ -91,7 +87,7 @@ export function matchCloses(context: GroupingContext): Execution[] {
       candidates.length !== 1;
     const basisAllocation =
       lots.length === 0 && equivalent === undefined && needsBasisChoice
-        ? basisCloseAllocation(context, close, closeQuantity, singleOwner)
+        ? basisCloseAllocation(context, close, closeQuantity, exposures)
         : undefined;
     if (basisAllocation !== undefined && basisAllocation !== null) {
       const netCash = residualNetCash(close);
@@ -160,8 +156,13 @@ export function matchCloses(context: GroupingContext): Execution[] {
         const brokerPnl = residualBrokerPnl(close);
         const fills = singleOwnerBasis
           ? undefined
-          : fifoCloseAllocation(context, close, closeQuantity, [target])?.[0]
-              ?.lots;
+          : fifoCloseAllocation(
+              context,
+              close,
+              closeQuantity,
+              [target],
+              exposures,
+            )?.[0]?.lots;
         addLeg(
           target,
           legOf(close, "close", {
@@ -187,6 +188,7 @@ export function matchCloses(context: GroupingContext): Execution[] {
           close,
           closeQuantity,
           exposureCandidates.length > 1 ? exposureCandidates : candidates,
+          exposures,
         );
     const amounts = lots.length
       ? reportedLegAmounts(

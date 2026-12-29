@@ -144,6 +144,7 @@ export function closingExposure(
       chronological > 0 ||
       (chronological === 0 && !(tiedLifecycleEvent || tiedExplicitRoles))
     ) {
+      if (draft.legs.length === 1) return exposure;
       if (chronological > 0) {
         futureOpenings.push({
           execution: related,
@@ -156,6 +157,7 @@ export function closingExposure(
     if (leg.role === "open") sawOpening = true;
   }
   if (!sawOpening || exposure.isZero()) return new Decimal(0);
+  if (!futureCloses.length && !uncertainFutureCloses.length) return exposure;
   const reservesCurrentExposure = (quantity: Decimal): boolean =>
     quantity.isNegative() !== exposure.isNegative();
   const uncertainReservation = uncertainFutureCloses.reduce((sum, quantity) => {
@@ -206,12 +208,19 @@ export function closeCandidates(
   context: GroupingContext,
   close: Execution,
   closeQuantity: string,
-): StrategyDraft[] {
-  return draftsHolding(context, close.instrument).filter((draft) => {
+) {
+  // A partial holding can contribute to FIFO or basis allocation even when it
+  // cannot cover the whole close. Both sets expire as soon as a leg is added.
+  const candidates: StrategyDraft[] = [];
+  const exposures = new Map<StrategyDraft, Decimal>();
+  const quantity = new Decimal(closeQuantity);
+  for (const draft of draftsHolding(context, close.instrument)) {
     const exposure = closingExposure(context, draft, close);
-    return (
-      !exposure.isZero() &&
-      remainingCompatible(exposure.toFixed(), closeQuantity)
-    );
-  });
+    if (exposure.isZero() || exposure.isNegative() === quantity.isNegative())
+      continue;
+    exposures.set(draft, exposure);
+    if (remainingCompatible(exposure.toFixed(), closeQuantity))
+      candidates.push(draft);
+  }
+  return { candidates, exposures };
 }
