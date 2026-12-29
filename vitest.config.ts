@@ -11,6 +11,7 @@ export default defineConfig({
       reporter: ["text", "html", "lcov", "json-summary"],
       reportsDirectory: "coverage",
       reportOnFailure: true,
+      thresholds: { lines: 80 },
     },
   },
 });

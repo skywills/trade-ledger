@@ -133,14 +133,20 @@ async function run(dataDir: string) {
     assert.equal(transactions.total, count);
     assert(transactions.buildId && !transactions.stale);
     for (const path of ["journal", "lifecycles?page=1"]) {
-      const page = (await get(path)).json();
+      const response = await get(path);
+      const page = response.json();
       if (path.startsWith("lifecycles")) {
+        // Fixed synthetic rows allow a size budget without a flaky wall-clock limit.
+        assert(response.rawPayload.length <= 32 * 1024, "Lifecycle page exceeded 32 KiB");
         assert.equal(page.items.length, Math.min(25, count / groupSize));
         assert.equal(page.lifecycles.members.length, 0);
       }
       assert.equal(page.total, count / groupSize);
       assert.equal(page.buildId, transactions.buildId);
     }
+    const review = await get("review?pageSize=100");
+    assert.equal(review.json().total, 0);
+    assert.equal(review.json().buildId, transactions.buildId);
     const units = ["strategy", "lifecycle"];
     const scope = (unit: string) => `unit=${unit}&currency=USD&basis=broker`;
     for (const unit of units) {
