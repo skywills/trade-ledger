@@ -1019,3 +1019,29 @@ test("lifecycle pages keep the build pinned and recover when it changes", async 
   await page.getByRole("button", { name: /retry/i }).click();
   await expect(table.getByRole("link")).toHaveCount(25);
 });
+
+test("issue navigation preserves the trade page and pins owner links", async ({ page }) => {
+  await page.route("**/api/lifecycles?*", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const second = query.get("issuePage") === "2";
+    return route.fulfill({
+      json: {
+        buildId: "build-a", ledgerId: "ledger", stale: false,
+        generatedAt: "2026-10-18T00:00:00Z", watermark: 0,
+        rebuildRequired: false, page: 2, pageSize: 25, total: 26, issueTotal: 26,
+        items: [lifecycle],
+        lifecycles: {
+          version: 1, lifecycles: [], members: [], campaigns: [], suggestions: [], valuations: [],
+          issues: [{ key: second ? "lifecycle:decision:later" : "lifecycle:decision:earlier",
+            code: "LIFECYCLE_INCONSISTENT", severity: "warning", sources: [] }],
+        },
+      },
+    });
+  });
+  await page.goto("/lifecycles?page=2");
+  await expect(page.getByRole("link", { name: /earlier/ })).toBeVisible();
+  await page.getByRole("navigation", { name: "Lifecycle issue pages" }).getByText("Next").click();
+  await expect(page).toHaveURL(/page=2&issuePage=2&expectedBuildId=build-a/);
+  await expect(page.getByRole("link", { name: /later/ })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Trade lifecycles" }).getByRole("link")).toHaveAttribute("href", /expectedBuildId=build-a/);
+});

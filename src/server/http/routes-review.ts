@@ -7,7 +7,8 @@ import {
   toEnvelope,
 } from "../../shared/api.js";
 import { AppError } from "../../shared/errors.js";
-import { activeProjection } from "../builds/service.js";
+import { loadReviewIssues } from "../builds/read-model.js";
+import { activeBuildMeta } from "../builds/service.js";
 import { selectDecisionHistory } from "../decisions/history.js";
 import { appendDecision, decisionWatermark } from "../decisions/service.js";
 import { groupReviewIssues } from "../review/group-issues.js";
@@ -46,8 +47,15 @@ export async function registerReviewRoutes(
       ["key", "code", "severity"],
       "key",
     );
-    const active = activeProjection(store);
-    const issues = active.projection?.issues ?? [];
+    const { active, issues } = store.db.transaction(() => {
+      const active = activeBuildMeta(store);
+      return {
+        active,
+        issues: active.buildId
+          ? loadReviewIssues(store.db, active.buildId)
+          : [],
+      };
+    })();
     const all = sortWithAllowlist(groupReviewIssues(issues), sort, {
       key: (entry) => entry.key,
       code: (entry) => entry.code,

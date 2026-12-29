@@ -8,7 +8,11 @@ import { checkBuild } from "../analytics/details.js";
 import { readAnalyticsSnapshot } from "../analytics/snapshot.js";
 import { decisionWatermark } from "../decisions/service.js";
 import { connectionExecutionKeys } from "../lifecycles/connection-executions.js";
-import { lifecycleContext, readSimplePage } from "../lifecycles/list.js";
+import {
+  lifecycleContext,
+  readQueue,
+  readSimplePage,
+} from "../lifecycles/list.js";
 import {
   selectCampaignDetail,
   selectLifecycleDetail,
@@ -102,11 +106,31 @@ export async function registerLifecycleRoutes(
     if ([page, scope, strategyId, relatedId].filter(Boolean).length > 1)
       throw new AppError("INVALID_INPUT", "Choose one lifecycle scope.", 400);
     if (
-      page &&
+      (query.reviewPage !== undefined && scope !== "review") ||
+      (query.issuePage !== undefined && !page)
+    )
+      throw new AppError("INVALID_INPUT", "Invalid review page scope.", 400);
+    const number = (value: unknown) =>
+      value === undefined ? undefined : parsePageParams({ page: value }).page;
+    const reviewPage = number(query.reviewPage),
+      issuePage = number(query.issuePage);
+    if (
+      (page || scope) &&
       (query.expectedBuildId === undefined ||
         typeof query.expectedBuildId === "string")
     ) {
-      const result = readSimplePage(store, page, query.expectedBuildId);
+      const result =
+        (page
+          ? readSimplePage(store, page, query.expectedBuildId)
+          : undefined) ??
+        readQueue(
+          store,
+          query.expectedBuildId,
+          page,
+          scope,
+          reviewPage,
+          issuePage,
+        );
       if (result) return result;
     }
     const { snapshot: s, meta } = snapshot(request);

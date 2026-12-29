@@ -98,6 +98,7 @@ export function pageNumber(raw: string | null) {
 }
 
 export function PageLinks({
+  label = "Result pages",
   page,
   pageSize,
   total,
@@ -106,12 +107,13 @@ export function PageLinks({
   page: number;
   pageSize: number;
   total: number;
+  label?: string;
   href: (page: number) => string;
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   if (pages === 1 && page === 1) return null;
   return (
-    <nav className="ledger-paging" aria-label="Result pages">
+    <nav className="ledger-paging" aria-label={label}>
       {page > 1 && <Link to={href(Math.min(page - 1, pages))}>Previous</Link>}
       <span>
         Page {page} of {pages}

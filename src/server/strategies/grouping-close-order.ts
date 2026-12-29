@@ -1,4 +1,5 @@
 import type { Execution } from "../../shared/domain.js";
+import { oneClock } from "../../shared/execution-chronology.js";
 import { compareExecutionTime } from "../ledger/chronology.js";
 import { sortedByKey } from "./grouping-common.js";
 
@@ -9,29 +10,6 @@ function precedes(left: Execution, right: Execution): boolean {
   const chronology = compareExecutionTime(left, right);
   if (chronology === null) return false;
   return chronology === 0 ? left.key < right.key : chronology < 0;
-}
-
-/** A timed fill compares to itself. Date-only and malformed values don't.
- * Absolute instants, one named wall clock, or one report's unzoned wall
- * clock each give a total order. Never sort a mixture of those frames. */
-function oneClock(rows: readonly Execution[]): boolean {
-  const first = rows[0];
-  if (!first) return true;
-  const offset = /(?:Z|[+-]\d{2}:?\d{2})$/;
-  const absolute = offset.test(first.rawDateTime.trim());
-  const report = first.sources[0]?.importId;
-  return rows.every((row) => {
-    if (
-      offset.test(row.rawDateTime.trim()) !== absolute ||
-      compareExecutionTime(row, row) !== 0
-    )
-      return false;
-    if (absolute) return true;
-    if (row.timezone !== first.timezone) return false;
-    return (
-      row.timezone !== null || row.sources.some((s) => s.importId === report)
-    );
-  });
 }
 
 /** Min-heap of execution indexes ordered by key. */

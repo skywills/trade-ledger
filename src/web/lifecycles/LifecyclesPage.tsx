@@ -18,13 +18,15 @@ export function LifecyclesPage() {
   const selection = useConnectionSelection();
   const query = useQuery();
   const page = pageNumber(query.get("page"));
+  const issuePage = pageNumber(query.get("issuePage"));
   const expected = query.get("expectedBuildId");
   const remote = useJson(
-    `/api/lifecycles?page=${page}${expected ? `&expectedBuildId=${encodeURIComponent(expected)}` : ""}`,
+    `/api/lifecycles?page=${page}&issuePage=${issuePage}${expected ? `&expectedBuildId=${encodeURIComponent(expected)}` : ""}`,
     LifecycleListSchema,
   );
   const refresh = () => {
-    if (expected || page !== 1) navigate("/lifecycles", { replace: true });
+    if (expected || page !== 1 || issuePage !== 1)
+      navigate("/lifecycles", { replace: true });
     else remote.reload();
   };
   if (remote.status === "loading")
@@ -107,7 +109,7 @@ export function LifecyclesPage() {
                 pageSize={data.pageSize ?? 25}
                 total={data.total}
                 href={(n) =>
-                  `/lifecycles?page=${n}&expectedBuildId=${encodeURIComponent(data.buildId ?? "")}`
+                  `/lifecycles?page=${n}${issuePage > 1 ? `&issuePage=${issuePage}` : ""}&expectedBuildId=${encodeURIComponent(data.buildId ?? "")}`
                 }
               />
             </>
@@ -135,10 +137,24 @@ export function LifecyclesPage() {
               </li>
             ))}
           </ul>
+          {data.issueTotal !== undefined && data.issueTotal > 25 && (
+            <p>{data.issueTotal} lifecycle issues</p>
+          )}
           <LifecycleIssues
             projection={projection}
             buildId={data.buildId ?? ""}
           />
+          {data.issueTotal !== undefined && (
+            <PageLinks
+              label="Lifecycle issue pages"
+              page={issuePage}
+              pageSize={25}
+              total={data.issueTotal}
+              href={(n) =>
+                `/lifecycles?page=${page}&issuePage=${n}&expectedBuildId=${encodeURIComponent(data.buildId ?? "")}`
+              }
+            />
+          )}
         </>
       )}
     </section>

@@ -266,6 +266,20 @@ export function loadProjection(db: Store["db"], buildId: Id): Projection {
     ) as Projection["links"][number]["sources"],
   }));
 
+  const issues = loadReviewIssues(db, buildId);
+  const lifecycles = loadLifecycleProjection(db, buildId);
+  return {
+    ...(lifecycles ? { lifecycles } : {}),
+    ledgerId: build.ledger_build_id,
+    watermark: build.decision_watermark,
+    strategies,
+    allocations,
+    links,
+    issues,
+  };
+}
+
+export function loadReviewIssues(db: Store["db"], buildId: Id): Issue[] {
   const issueRows = db
     .prepare(
       `SELECT stable_issue_key, reason, source_references_json, candidate_json, severity
@@ -278,7 +292,7 @@ export function loadProjection(db: Store["db"], buildId: Id): Projection {
     candidate_json: string;
     severity: string;
   }>;
-  const issues: Issue[] = issueRows.map((row) => {
+  return issueRows.map((row) => {
     const reconciliation = readReconciliation(row.candidate_json);
     const candidateMetadata = readCandidateMetadata(row.candidate_json);
     return {
@@ -290,15 +304,4 @@ export function loadProjection(db: Store["db"], buildId: Id): Projection {
       ...(candidateMetadata ? { candidateMetadata } : {}),
     };
   });
-
-  const lifecycles = loadLifecycleProjection(db, buildId);
-  return {
-    ...(lifecycles ? { lifecycles } : {}),
-    ledgerId: build.ledger_build_id,
-    watermark: build.decision_watermark,
-    strategies,
-    allocations,
-    links,
-    issues,
-  };
 }

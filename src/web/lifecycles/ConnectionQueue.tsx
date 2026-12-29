@@ -200,6 +200,7 @@ export function ConnectionQueue({
   onChanged?: () => void;
 }) {
   const localSelection = useConnectionSelection();
+  const [shown, setShown] = useState(10);
   const sections = useMemo(() => connectionSections(data), [data]);
   if (!sections.length) return null;
   const groups = sections.flatMap((s) => s.groups);
@@ -225,7 +226,7 @@ export function ConnectionQueue({
         covering another call, or kept open after the shares were sold, is kept
         separate.
       </p>
-      {sections.map((section) => (
+      {sections.slice(0, shown).map((section) => (
         <UnderlyingConnections
           key={`${data.buildId}:${section.key}`}
           selection={selection ?? localSelection}
@@ -234,6 +235,11 @@ export function ConnectionQueue({
           onChanged={onChanged}
         />
       ))}
+      {sections.length > shown && (
+        <button type="button" onClick={() => setShown((n) => n + 10)}>
+          Show more connection groups ({sections.length - shown} remaining)
+        </button>
+      )}
     </section>
   );
 }

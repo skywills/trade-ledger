@@ -1,10 +1,15 @@
-import type { PageParams } from "../../shared/api.js";
+import { type PageParams, pageSlice } from "../../shared/api.js";
 import type { Issue, SourceRef } from "../../shared/domain.js";
 import type { LifecycleProjection } from "../../shared/lifecycles.js";
 import { checkBuild } from "../analytics/details.js";
+import { loadReviewIssues, readActiveBuild } from "../builds/read-model.js";
 import { activeBuildMeta } from "../builds/service.js";
 import { decisionWatermark } from "../decisions/service.js";
+import { groupReviewIssues } from "../review/group-issues.js";
 import type { Store } from "../storage/database.js";
+import { readExecutions } from "../storage/ledger.js";
+import { connectionExecutionKeys } from "./connection-executions.js";
+import { loadLifecycleProjection } from "./repository.js";
 
 // Page rows travel separately. Retain complete evidence for pending connections
 // and issue owners, even when the owner isn't on the visible page.
@@ -137,6 +142,66 @@ export function readSimplePage(
         issues: [],
         valuations: [],
       },
+    };
+  })();
+}
+
+// Review and connection lists do not need strategy reconstruction, unrelated
+// transaction revisions or lot evidence. Pin every read to one SQLite snapshot.
+export function readQueue(
+  store: Store,
+  expected: string | undefined,
+  page: PageParams | null,
+  scope: "review" | "connections" | undefined,
+  reviewPage?: number,
+  issuePage?: number,
+) {
+  return store.db.transaction(() => {
+    const db = store.db;
+    const active = activeBuildMeta(store);
+    checkBuild(active, expected);
+    const build = readActiveBuild(db);
+    if (!build) return;
+    const p = loadLifecycleProjection(db, build.id);
+    if (!p) return;
+    const keys = connectionExecutionKeys(p);
+    const issues = p.issues.filter((i) => i.code !== "PENDING_CALL_ATTACHMENT");
+    const visible = issuePage
+      ? pageSlice(issues, { page: issuePage, pageSize: 25 })
+      : p.issues;
+    let owners = page ? visible : [];
+    if (scope === "review") {
+      const all = loadReviewIssues(db, build.id);
+      if (reviewPage) {
+        // Match the default stable-key sort and grouping of /api/review.
+        const groups = pageSlice(groupReviewIssues(all), {
+          page: reviewPage,
+          pageSize: 100,
+        });
+        const included = new Set(groups.flatMap((g) => g.issueKeys));
+        owners = all.filter((i) => included.has(i.key));
+      } else owners = all;
+    }
+    const context = lifecycleContext(p, keys, owners);
+    return {
+      ...active,
+      ledgerId: build.ledger_build_id,
+      generatedAt: new Date().toISOString(),
+      watermark: decisionWatermark(store),
+      rebuildRequired: false,
+      ...(page
+        ? {
+            ...page,
+            total: p.lifecycles.length,
+            items: pageSlice(p.lifecycles, page),
+          }
+        : {}),
+      ...(issuePage ? { issueTotal: issues.length } : {}),
+      lifecycles: {
+        ...context,
+        issues: reviewPage ? [] : issuePage ? visible : context.issues,
+      },
+      connectionExecutions: readExecutions(db, build.ledger_build_id, keys),
     };
   })();
 }

@@ -53,7 +53,7 @@ function ReviewQueue() {
   const currentJournal =
     journal.data?.buildId === remote.data?.buildId ? journal.data : null;
   const connections = useJson(
-    `/api/lifecycles?scope=review`,
+    `/api/lifecycles?scope=review&reviewPage=${page}`,
     LifecycleListSchema,
   );
   const currentConnections =

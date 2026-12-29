@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import { persistProjection } from "../../src/server/builds/repository.js";
 import { activeProjection } from "../../src/server/builds/service.js";
 import { registerLifecycleRoutes } from "../../src/server/http/routes-lifecycles.js";
+import { registerReviewRoutes } from "../../src/server/http/routes-review.js";
 import { LifecycleListSchema } from "../../src/web/lifecycles/api.js";
 import { strategy } from "../fixtures/analytics.js";
 import { analyticsApp } from "../helpers/analytics-app.js";
@@ -42,6 +43,7 @@ it("pages lifecycles without sending unrelated owners, pins builds and preserves
       new Date().toISOString(),
     );
     await registerLifecycleRoutes(t.app, t.store);
+    await registerReviewRoutes(t.app, t.store);
     const get = async (q: string) => t.app.inject(`/api/lifecycles${q}`);
     const original = (await get("")).json().lifecycles.lifecycles;
     expect(original).toHaveLength(52);
@@ -91,6 +93,51 @@ it("pages lifecycles without sending unrelated owners, pins builds and preserves
       "cycle-9",
     ]);
     expect(fallback.lifecycles?.issues).toEqual([issue]);
+    const queue = cycles.map((l) => ({
+      ...issue,
+      key: `lifecycle:campaign-conflict:${l.id}`,
+    }));
+    t.store.db
+      .prepare(
+        "UPDATE lifecycle_projection_views SET projection_json=json_set(projection_json,'$.issues',json(?)) WHERE build_id=?",
+      )
+      .run(JSON.stringify(queue), buildId);
+    const reads = vi.spyOn(t.store.db, "prepare");
+    const resultPage = LifecycleListSchema.parse(
+      (await get("?page=1&issuePage=3")).json(),
+    );
+    expect(resultPage.issueTotal).toBe(52);
+    expect(resultPage.items).toHaveLength(25);
+    expect(resultPage.lifecycles?.issues).toEqual(queue.slice(50));
+    expect(resultPage.lifecycles?.lifecycles.map((l) => l.id)).toEqual([
+      "cycle-50",
+      "cycle-51",
+    ]);
+    expect(
+      reads.mock.calls.some(([sql]) =>
+        /transaction_revisions|strategy_views/.test(sql),
+      ),
+    ).toBe(false);
+    reads.mockRestore();
+    const insert = t.store.db.prepare(
+      "INSERT INTO review_items(build_id,stable_issue_key,reason,source_references_json,candidate_json,severity) VALUES(?,?,?, '[]','{}','warning')",
+    );
+    for (let i = 0; i < 100; i++)
+      insert.run(buildId, `first-${i}`, "UNRESOLVED");
+    insert.run(buildId, issue.key, issue.code);
+    const review = await get("?scope=review&reviewPage=2");
+    expect(
+      review.json().lifecycles.lifecycles.map((l: { id: string }) => l.id),
+    ).toEqual(["cycle-9"]);
+    expect(
+      (await get("?scope=review&reviewPage=1")).json().lifecycles.lifecycles,
+    ).toEqual([]);
+    expect(
+      (await get("?scope=review&reviewPage=2&expectedBuildId=wrong"))
+        .statusCode,
+    ).toBe(409);
+    expect((await get("?scope=review&issuePage=1")).statusCode).toBe(400);
+    expect((await get("?page=1&issuePage=0")).statusCode).toBe(400);
   } finally {
     await t.close();
   }
