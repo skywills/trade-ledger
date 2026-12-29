@@ -1,6 +1,8 @@
 import { Decimal } from "decimal.js";
 import { describe, expect, it } from "vitest";
 import { aggregateAnalytics } from "../../src/server/analytics/aggregate.js";
+import { dailySeries } from "../../src/server/analytics/performance.js";
+import { resolveScope } from "../../src/server/analytics/scope.js";
 import { AnalyticsResponseSchema } from "../../src/shared/analytics.js";
 import {
   performanceFixture,
@@ -217,4 +219,54 @@ describe("allocation attribution and estimates", () => {
     expect(reconstructed.performance.pnl).toBe("4");
     expect(reconstructed.quality.estimatedClosed).toBe(0);
   });
+});
+
+it("groups sparse dates once while retaining missing values and drawdown", () => {
+  const s = snapshot();
+  const query = { unit: "strategy", basis: "broker" } as const;
+  let reads = 0;
+  s.projection.strategies = ["-0.03", null, "0.01", "0.02", null].map(
+    (brokerPnl, i) => {
+      const closeDate =
+        ["2026-03-01", "2026-01-01", "2026-02-01", "2026-02-01", "2026-03-01"][
+          i
+        ] ?? null;
+      return {
+        ...strategy({ id: String(i), brokerPnl }),
+        get closeDate() {
+          reads++;
+          return closeDate;
+        },
+      };
+    },
+  );
+  const scope = resolveScope(s, query);
+  reads = 0;
+  expect(dailySeries(scope)).toEqual([
+    {
+      date: "2026-01-01",
+      pnl: null,
+      cumulative: null,
+      drawdown: null,
+      eligible: 0,
+      missing: 1,
+    },
+    {
+      date: "2026-02-01",
+      pnl: "0.03",
+      cumulative: "0.03",
+      drawdown: "0",
+      eligible: 2,
+      missing: 0,
+    },
+    {
+      date: "2026-03-01",
+      pnl: "-0.03",
+      cumulative: "0",
+      drawdown: "0.03",
+      eligible: 1,
+      missing: 1,
+    },
+  ]);
+  expect(reads).toBeLessThanOrEqual(scope.closed.length);
 });

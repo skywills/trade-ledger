@@ -1,18 +1,17 @@
 import type { Instrument } from "../../shared/domain.js";
 import type { GroupingContext } from "./grouping-context.js";
-import { legWriteCount, type StrategyDraft } from "./projection.js";
+import type { StrategyDraft } from "./projection.js";
 
 interface DraftIndex {
   byKey: Map<string, Set<StrategyDraft>>;
-  indexedLegs: Map<StrategyDraft, number>;
-  /** Position of each draft in the context's draft order. */
   order: Map<StrategyDraft, number>;
-  /** `legWriteCount()` and draft count when the index last caught up. */
-  writes: number;
-  size: number;
 }
 
-const indexes = new WeakMap<GroupingContext, DraftIndex>();
+// Each grouping context owns its map and drafts. Nothing from a completed
+// build needs to be retained, or invalidated when another build adds legs.
+type Drafts = GroupingContext["drafts"];
+const indexes = new WeakMap<Drafts, DraftIndex>();
+const owners = new WeakMap<StrategyDraft, DraftIndex>();
 
 /**
  * `sameInstrument` matches by conid when both sides carry one, otherwise by
@@ -27,28 +26,24 @@ function keysOf(instrument: Instrument): string[] {
   return keys;
 }
 
-function catchUp(context: GroupingContext, index: DraftIndex): void {
-  const writes = legWriteCount();
-  if (writes === index.writes && context.drafts.size === index.size) return;
-  let position = 0;
-  for (const draft of context.drafts.values()) {
-    index.order.set(draft, position);
-    position += 1;
-    const seen = index.indexedLegs.get(draft) ?? 0;
-    if (seen === draft.legs.length) continue;
-    // A shrunken leg list is re-indexed from the start; stale keys only
-    // over-include, which is safe.
-    const from = seen > draft.legs.length ? 0 : seen;
-    for (const leg of draft.legs.slice(from))
-      for (const key of keysOf(leg.instrument)) {
-        const drafts = index.byKey.get(key) ?? new Set<StrategyDraft>();
-        drafts.add(draft);
-        index.byKey.set(key, drafts);
-      }
-    index.indexedLegs.set(draft, draft.legs.length);
+export function indexLeg(draft: StrategyDraft, instrument: Instrument): void {
+  const index = owners.get(draft);
+  if (!index) return;
+  for (const key of keysOf(instrument)) {
+    const drafts = index.byKey.get(key) ?? new Set<StrategyDraft>();
+    drafts.add(draft);
+    index.byKey.set(key, drafts);
   }
-  index.writes = writes;
-  index.size = context.drafts.size;
+}
+
+/** Called in insertion order. Drafts created before the first lookup are
+ * registered in a single pass when close matching starts. */
+export function registerDraft(drafts: Drafts, draft: StrategyDraft): void {
+  const index = indexes.get(drafts);
+  if (!index) return;
+  index.order.set(draft, index.order.size);
+  owners.set(draft, index);
+  for (const leg of draft.legs) indexLeg(draft, leg.instrument);
 }
 
 /**
@@ -63,18 +58,13 @@ export function draftsHolding(
   context: GroupingContext,
   instrument: Instrument,
 ): StrategyDraft[] {
-  let index = indexes.get(context);
-  if (!index) {
-    index = {
-      byKey: new Map(),
-      indexedLegs: new Map(),
-      order: new Map(),
-      writes: -1,
-      size: -1,
-    };
-    indexes.set(context, index);
+  let index = indexes.get(context.drafts);
+  if (!index || index.order.size !== context.drafts.size) {
+    index = { byKey: new Map(), order: new Map() };
+    indexes.set(context.drafts, index);
+    for (const draft of context.drafts.values())
+      registerDraft(context.drafts, draft);
   }
-  catchUp(context, index);
   const holding = new Set<StrategyDraft>();
   for (const key of keysOf(instrument))
     for (const draft of index.byKey.get(key) ?? []) holding.add(draft);

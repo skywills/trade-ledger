@@ -158,7 +158,7 @@ async function finishTurn(
   };
   const cost = new Decimal(current.cost).plus(turnCost).toFixed();
   const threadStatus: ThreadStatus =
-    cancelReason?.startsWith("limit:thread_") === true
+    threadBreach(current, meter, input.limits) !== null
       ? "limit_reached"
       : "idle";
   const saved = await updateThread(store, thread.id, {

@@ -1,4 +1,5 @@
 import type { Execution } from "../../shared/domain.js";
+import { oneClock } from "../../shared/execution-chronology.js";
 import { compareExecutionTime } from "../ledger/chronology.js";
 import { sortedByKey } from "./grouping-common.js";
 
@@ -66,7 +67,8 @@ class KeyHeap {
  * when some executions cannot be compared safely. Ready executions leave in
  * key order, so the result is the key-smallest valid order.
  *
- * Each pair is compared once and the resulting edges kept in an n² bitset;
+ * For a single clock, sorting directly yields this same unique order.
+ * Otherwise each pair is compared once and the edges kept in an n² bitset;
  * the pairwise scan below recomputes them and is kept for inputs too large
  * for the bitset or with duplicate keys.
  */
@@ -74,11 +76,15 @@ export function orderByKnownChronology(
   executions: readonly Execution[],
 ): Execution[] {
   const n = executions.length;
-  if (
-    n > MAX_BITSET_EXECUTIONS ||
-    new Set(executions.map((e) => e.key)).size !== n
-  )
+  if (new Set(executions.map((e) => e.key)).size !== n)
     return orderByPairwiseScan(executions);
+  if (oneClock(executions))
+    return [...executions].sort(
+      (a, b) =>
+        compareExecutionTime(a, b) ||
+        (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+    );
+  if (n > MAX_BITSET_EXECUTIONS) return orderByPairwiseScan(executions);
   const words = Math.ceil(n / 32);
   const edges = new Uint32Array(n * words);
   const indegree = new Uint32Array(n);

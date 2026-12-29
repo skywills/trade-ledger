@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   DetailQuerySchema,
   ExportQuerySchema,
@@ -12,6 +12,7 @@ import { DashboardFilters, DashboardScopeChips } from "./DashboardFilters.js";
 import { DataQuality } from "./DataQuality.js";
 import { DetailTable } from "./DetailTable.js";
 import { ExportButton } from "./ExportButton.js";
+import { Insights } from "./Insights.js";
 import { Overview } from "./Overview.js";
 import {
   type DashboardView,
@@ -44,12 +45,14 @@ function PositionControls({ children }: { children: ReactNode }) {
   );
 }
 
-export function DashboardPage({ view }: { view: DashboardView }) {
+export function DashboardPage({
+  view,
+  reportDrafts,
+}: {
+  view: DashboardView;
+  reportDrafts: Map<string, string>;
+}) {
   const { search } = useLocation();
-  const reportDrafts = useRef(new Map<string, string>());
-  useEffect(() => {
-    if (view !== "reports") reportDrafts.current.clear();
-  }, [view]);
   const state = readDashboardQuery(search, view, localToday());
   const remote = useAnalytics(state.query, !state.error);
   const data = remote.status === "ready" ? remote.data : null;
@@ -143,26 +146,31 @@ export function DashboardPage({ view }: { view: DashboardView }) {
         </span>
       </div>
       <nav className="dashboard-tabs" aria-label="Dashboard views">
-        {(["overview", "open-positions", "analysis", "reports"] as const).map(
-          (v) => (
-            <Link
-              key={v}
-              to={dashboardHref(
-                v,
-                v === view ? state : { ...state, detail: {} },
-              )}
-              aria-current={view === v ? "page" : undefined}
-            >
-              {v === "overview"
-                ? "Overview"
-                : v === "open-positions"
-                  ? "Open Positions"
-                  : v === "analysis"
-                    ? "Analysis"
+        {(
+          [
+            "overview",
+            "open-positions",
+            "analysis",
+            "insights",
+            "reports",
+          ] as const
+        ).map((v) => (
+          <Link
+            key={v}
+            to={dashboardHref(v, v === view ? state : { ...state, detail: {} })}
+            aria-current={view === v ? "page" : undefined}
+          >
+            {v === "overview"
+              ? "Overview"
+              : v === "open-positions"
+                ? "Open Positions"
+                : v === "analysis"
+                  ? "Analysis"
+                  : v === "insights"
+                    ? "Insights"
                     : "Reports"}
-            </Link>
-          ),
-        )}
+          </Link>
+        ))}
       </nav>
       <DashboardScopeChips state={state} view={view} data={data} />
       {openPositions && data?.buildId !== null ? (
@@ -233,6 +241,8 @@ export function DashboardPage({ view }: { view: DashboardView }) {
                     Invalid position filters. Reset filters to continue.
                   </p>
                 )
+              ) : view === "insights" ? (
+                <Insights data={data} refresh={refreshAnalytics} />
               ) : view === "analysis" ? (
                 <Analysis
                   data={data}
@@ -240,7 +250,7 @@ export function DashboardPage({ view }: { view: DashboardView }) {
                   onRefresh={remote.reload}
                 />
               ) : (
-                <Reports data={data} drafts={reportDrafts.current} />
+                <Reports data={data} drafts={reportDrafts} />
               )}
             </div>
           )}

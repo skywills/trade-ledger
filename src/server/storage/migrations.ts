@@ -38,6 +38,10 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
     version: 9,
     url: new URL("./migrations/009_proposal_rejections.sql", import.meta.url),
   },
+  {
+    version: 10,
+    url: new URL("./migrations/010_report_reviews.sql", import.meta.url),
+  },
 ];
 
 export const CURRENT_SCHEMA_VERSION =

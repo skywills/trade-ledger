@@ -1,3 +1,4 @@
+import { Decimal } from "decimal.js";
 import type { FastifyInstance } from "fastify";
 import {
   pageSlice,
@@ -37,12 +38,20 @@ export async function registerJournalRoutes(
       "date",
     );
     const ledger = activeLedgerSnapshot(store);
-    const all = sortWithAllowlist(ledger?.executions ?? [], sort, {
-      date: (entry) => entry.date,
-      symbol: (entry) => entry.instrument.symbol,
-      currency: (entry) => entry.currency,
-      quantity: (entry) => entry.quantity,
-    });
+    const rows = ledger?.executions ?? [];
+    const direction = sort.direction === "asc" ? 1 : -1;
+    const all =
+      sort.key === "quantity"
+        ? [...rows].sort(
+            (a, b) =>
+              direction * new Decimal(a.quantity).cmp(b.quantity) ||
+              a.key.localeCompare(b.key),
+          )
+        : sortWithAllowlist(rows, sort, {
+            date: (entry) => entry.date,
+            symbol: (entry) => entry.instrument.symbol,
+            currency: (entry) => entry.currency,
+          });
     const meta = activeBuildMeta(store);
     return toEnvelope(
       pageSlice(all, params),

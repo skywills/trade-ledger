@@ -2,9 +2,8 @@ import { Decimal } from "decimal.js";
 import type { Execution } from "../../shared/domain.js";
 import { minorUnit } from "../../shared/money.js";
 import { compareExecutionTime } from "../ledger/chronology.js";
-import { closingExposure } from "./grouping-close-candidates.js";
+import { closeCandidates } from "./grouping-close-candidates.js";
 import type { GroupingContext } from "./grouping-context.js";
-import { draftsHolding } from "./grouping-draft-index.js";
 import { sameInstrument } from "./matching.js";
 import type { StrategyDraft } from "./projection.js";
 
@@ -77,7 +76,11 @@ export function basisCloseAllocation(
   context: GroupingContext,
   close: Execution,
   closeQuantity: string,
-  singleOwner?: StrategyDraft,
+  exposures: ReadonlyMap<StrategyDraft, Decimal> = closeCandidates(
+    context,
+    close,
+    closeQuantity,
+  ).exposures,
 ): BasisAllocation[] | null | undefined {
   const quantity = new Decimal(closeQuantity);
   if (
@@ -102,17 +105,12 @@ export function basisCloseAllocation(
     parts: OpeningPart[];
   }[] = [];
   const draftCapacity = new Map<StrategyDraft, number>();
-  for (const draft of singleOwner
-    ? [singleOwner]
-    : draftsHolding(context, close.instrument)) {
-    const exposure = closingExposure(context, draft, close);
-    if (exposure.isZero() || exposure.isNegative() === quantity.isNegative())
-      continue;
+  for (const [draft, exposure] of exposures) {
     if (
       draft.unresolved ||
       draft.blocking ||
       draft.issues.length > 0 ||
-      (!singleOwner &&
+      (exposures.size > 1 &&
         draft.legs.some(
           (part) => !sameInstrument(part.instrument, close.instrument),
         ))

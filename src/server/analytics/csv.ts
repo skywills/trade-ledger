@@ -2,10 +2,14 @@ import {
   AnalyticsQuerySchema,
   type ExportQuery,
 } from "../../shared/analytics.js";
-import { underlyingSymbol } from "../../shared/symbols.js";
-import { aggregateAnalytics } from "./aggregate.js";
-import { checkBuild, selectAnalyticsDetails } from "./details.js";
+import {
+  normalizeUnderlyingKey,
+  underlyingSymbol,
+} from "../../shared/symbols.js";
+import { aggregateScope, monthlySpan } from "./aggregate.js";
+import { checkBuild, selectScopeDetails } from "./details.js";
 import { parseDetailQuery } from "./query.js";
+import { resolveScope } from "./scope.js";
 import type { AnalyticsSnapshot } from "./snapshot.js";
 
 const numberFields = new Set([
@@ -55,8 +59,8 @@ export function serializeAnalyticsCsv(
       ),
     ),
   );
-  const result = aggregateAnalytics(snapshot, base);
-  const filters = result.filters;
+  const scope = resolveScope(snapshot, base);
+  const filters = scope.query;
   const meta = {
     unit: filters.unit ?? "lifecycle",
     campaignId: filters.campaignId ?? "",
@@ -71,10 +75,24 @@ export function serializeAnalyticsCsv(
     buildId: snapshot.buildId,
     ledgerId: snapshot.ledgerId,
     generatedAt: snapshot.generatedAt,
+    filterAccount: filters.account ?? "",
+    filterSymbol: filters.symbol ?? "",
+    filterUnderlying: filters.underlying ?? "",
+    filterAssetClass: filters.assetClass ?? "",
+    filterStrategyType: filters.strategyType ?? "",
+    scope: query.scope,
+    outcome: query.outcome ?? "",
+    groupBy: query.groupBy ?? "",
+    group:
+      query.groupBy === "underlying" && query.group
+        ? normalizeUnderlyingKey(query.group)
+        : (query.group ?? ""),
+    filterDate: query.date ?? "",
   };
   let records: Record<string, unknown>[] = [];
   let columns: string[];
   if (query.dataset === "summary") {
+    const result = aggregateScope(scope);
     columns = [
       "section",
       "key",
@@ -171,7 +189,8 @@ export function serializeAnalyticsCsv(
           ? (snapshot.projection?.lifecycles?.lifecycles.length ?? 0)
           : (snapshot.projection?.strategies.length ?? 0)
         : (snapshot.ledger?.executions.length ?? 0);
-    const details = selectAnalyticsDetails(snapshot, {
+    monthlySpan(scope);
+    const details = selectScopeDetails(scope, {
       ...detail,
       page: 1,
       pageSize: Math.max(size, 1),
@@ -231,6 +250,7 @@ export function serializeAnalyticsCsv(
             assetClass: e.instrument.assetClass,
             sources: JSON.stringify(e.sources),
             ...meta,
+            account: e.account,
           }));
   }
   const csv = `${[

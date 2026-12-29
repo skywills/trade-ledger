@@ -33,6 +33,7 @@ function remainingLots(
   close: Execution,
   drafts: readonly StrategyDraft[],
   retained?: ReadonlyMap<StrategyDraft, LegRecord>,
+  exposures?: ReadonlyMap<StrategyDraft, Decimal>,
 ): OpenLot[] | undefined {
   const result: OpenLot[] = [];
   const negative = new Decimal(close.quantity).isNegative();
@@ -41,7 +42,8 @@ function remainingLots(
     const inventory = assigned
       ? { ...draft, legs: draft.legs.filter((leg) => leg !== assigned) }
       : draft;
-    const exposure = closingExposure(context, inventory, close);
+    const exposure =
+      exposures?.get(inventory) ?? closingExposure(context, inventory, close);
     if (exposure.isZero() || exposure.isNegative() === negative) continue;
     const used = new Map<string, Decimal>();
     for (const leg of inventory.legs) {
@@ -114,9 +116,10 @@ export function fifoCloseAllocation(
   close: Execution,
   closeQuantity: string,
   drafts: readonly StrategyDraft[],
+  exposures: ReadonlyMap<StrategyDraft, Decimal>,
 ): FifoPart[] | undefined {
   const quantity = new Decimal(closeQuantity);
-  const lots = remainingLots(context, close, drafts);
+  const lots = remainingLots(context, close, drafts, undefined, exposures);
   if (!lots?.length || quantity.isZero()) return undefined;
   for (const [i, a] of lots.entries()) {
     if (lots.length > 1 && compareExecutionTime(a.opening, close) !== -1)

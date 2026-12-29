@@ -1684,3 +1684,43 @@ button.chip-remove {
 .table-scroll > .source-rows {
   min-width: 0;
 }
+
+.insights {
+  overflow-wrap: anywhere;
+}
+.insights summary {
+  cursor: pointer;
+  padding-block: var(--space-2);
+  font-weight: 600;
+}
+.insights .table-scroll {
+  margin-block: var(--space-3);
+}
+.insights caption {
+  text-align: left;
+  padding-block: var(--space-2);
+  font-weight: 600;
+}
+.insights .saved-text {
+  white-space: pre-wrap;
+}
+.review-fields {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+}
+.review-fields label {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+.review-fields input,
+.review-fields select {
+  width: 100%;
+  min-width: 0;
+}
+@media print {
+  .notebook {
+    display: none;
+  }
+}

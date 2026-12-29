@@ -1,5 +1,8 @@
 import { Decimal } from "decimal.js";
-import { compareExecutionTime } from "../../shared/execution-chronology.js";
+import {
+  compareExecutionTime,
+  oneClock,
+} from "../../shared/execution-chronology.js";
 import type {
   AttachmentSuggestion,
   Lifecycle,
@@ -26,6 +29,14 @@ export function connectionTimeline(
     incoming: 0,
   }));
   let uncertain = nodes.some((n) => !n.execution);
+  // Stable sorting preserves input order for ties, as the ready set does below.
+  const timed = nodes.filter(
+    (n): n is Node & { execution: Execution } => !!n.execution,
+  );
+  if (!uncertain && oneClock(timed.map((n) => n.execution))) {
+    timed.sort((a, b) => compareExecutionTime(a.execution, b.execution) ?? 0);
+    return { rows: timed.map((n) => n.member), uncertain: false };
+  }
   for (const [i, a] of nodes.entries()) {
     for (const b of nodes.slice(i + 1)) {
       if (a.execution && a.execution.key === b.execution?.key) continue;
@@ -116,15 +127,26 @@ export function connectionGroups(
     group.push(suggestion);
     groups.set(key, group);
   }
+  const indexed = new Map<string, LifecycleMember[]>();
+  for (const m of members) {
+    const execution = exec.get(m.allocation.executionKey);
+    if (!execution) continue;
+    const key = JSON.stringify([
+      m.allocation.strategyId,
+      execution.instrument.key,
+    ]);
+    if (!groups.has(key)) continue;
+    const bucket = indexed.get(key) ?? [];
+    bucket.push(m);
+    indexed.set(key, bucket);
+  }
   return [...groups].flatMap(([key, suggestions]): ConnectionGroup[] => {
     const first = suggestions[0];
     const e = first && exec.get(first.callOpening.executionKey);
     if (!first || !e) return [];
-    const rows = members.filter(
-      (m) =>
-        m.allocation.strategyId === first.callOpening.strategyId &&
-        exec.get(m.allocation.executionKey)?.instrument.key ===
-          e.instrument.key,
+    const rows = indexed.get(key) ?? [];
+    const suggestedKeys = new Set(
+      suggestions.map((s) => s.callOpening.executionKey),
     );
     const contracts = rows
       .filter((m) => m.allocation.role === "open")
@@ -138,11 +160,7 @@ export function connectionGroups(
         key,
         canReviewWhole: rows
           .filter((m) => m.allocation.role === "open")
-          .every((m) =>
-            suggestions.some(
-              (s) => s.callOpening.executionKey === m.allocation.executionKey,
-            ),
-          ),
+          .every((m) => suggestedKeys.has(m.allocation.executionKey)),
         instrument: e.instrument,
         underlying: e.instrument.underlying ?? e.instrument.symbol,
         currency: e.currency,

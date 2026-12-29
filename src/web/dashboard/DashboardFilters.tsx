@@ -66,6 +66,11 @@ export function DashboardScopeChips({ state, view, data }: FilterProps) {
 export function DashboardFilters({ state, view, data }: FilterProps) {
   const [from, setFrom] = useState(state.query.from ?? "");
   const [to, setTo] = useState(state.query.to ?? "");
+  const account = state.query.account;
+  const currency = state.query.currency ?? data?.filters.currency;
+  const missingAccount = account && !data?.options.accounts.includes(account);
+  const missingCurrency =
+    currency && !data?.options.currencies.includes(currency);
   function change(patch: Partial<AnalyticsQuery>) {
     navigate(dashboardHref(view, changeDashboard(state, patch)));
   }
@@ -106,6 +111,9 @@ export function DashboardFilters({ state, view, data }: FilterProps) {
               }}
             >
               <option value="all">All time</option>
+              <option value="today">Today</option>
+              <option value="this-week">This week</option>
+              <option value="last-week">Last week</option>
               <option value="this-month">This month</option>
               <option value="last-month">Last month</option>
               <option value="this-year">This year</option>
@@ -114,18 +122,36 @@ export function DashboardFilters({ state, view, data }: FilterProps) {
           </label>
         )}
         <label>
+          Account
+          <select
+            aria-label="Account"
+            value={account ?? ""}
+            onChange={(e) =>
+              change({
+                account: e.target.value || undefined,
+                currency: undefined,
+              })
+            }
+          >
+            <option value="">All accounts</option>
+            {missingAccount && <option>{account}</option>}
+            {data?.options.accounts.map((a) => (
+              <option key={a}>{a}</option>
+            ))}
+          </select>
+        </label>
+        <label>
           Currency
           <select
-            value={state.query.currency ?? data?.filters.currency ?? ""}
+            aria-label="Currency"
+            value={currency ?? ""}
             onChange={(e) => change({ currency: e.target.value })}
           >
             <option value="" disabled>
               Select currency
             </option>
-            {(
-              data?.options.currencies ??
-              (state.query.currency ? [state.query.currency] : [])
-            ).map((c) => (
+            {missingCurrency && <option>{currency}</option>}
+            {data?.options.currencies.map((c) => (
               <option key={c}>{c}</option>
             ))}
           </select>
@@ -159,6 +185,20 @@ export function DashboardFilters({ state, view, data }: FilterProps) {
           Reset filters
         </button>
       </div>
+      {data &&
+        account &&
+        (missingAccount ? (
+          <p className="dashboard-warning" role="status">
+            Account {account} is absent from this build. Choose another account.
+          </p>
+        ) : (
+          missingCurrency && (
+            <p className="dashboard-warning" role="status">
+              Account {account} has no {currency} activity in this build. Choose
+              another currency or account.
+            </p>
+          )
+        ))}
       {view !== "open-positions" && state.preset === "custom" && (
         <form
           className="dashboard-filter-row"

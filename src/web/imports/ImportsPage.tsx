@@ -9,6 +9,7 @@ import {
   ImportsEnvelope,
   PreviewResponseSchema,
   pollJob,
+  request,
   requestJson,
   requestMultipart,
   useJobSignal,
@@ -193,6 +194,7 @@ function ImportForm({ listPage }: { listPage: number }) {
   const [previews, setPreviews] = useState<ImportPreview[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, string>>({});
   const [result, setResult] = useState<string | null>(null);
+  const [baseline, setBaseline] = useState<string | null>(null);
 
   async function onConfirm() {
     if (files.length === 0) return;
@@ -220,6 +222,11 @@ function ImportForm({ listPage }: { listPage: number }) {
         );
       }
       if (!signal.aborted) setStep("committing");
+      // Another tab may have rolled back the build since the form opened.
+      const prior = await request("/api/imports?pageSize=1", ImportsEnvelope, {
+        signal,
+      }).catch(() => null);
+      signal.throwIfAborted();
       let duplicates = 0;
       for (const [index, entry] of previewResponse.previews.entries()) {
         activeFile = files[index]?.name;
@@ -249,6 +256,7 @@ function ImportForm({ listPage }: { listPage: number }) {
       if (job.status !== "complete")
         throw new Error(job.error ?? `Build ${job.status}.`);
       const prefix = duplicates > 0 ? "Already imported (duplicate). " : "";
+      setBaseline(prior?.buildId ?? null);
       setResult(`${prefix}Import complete. Build ${job.status}.`);
       imports.reload();
     } catch (caught) {
@@ -362,6 +370,19 @@ function ImportForm({ listPage }: { listPage: number }) {
             {result}
           </p>
           <Link to="/journal">See your strategies →</Link>
+          {baseline &&
+            imports.status === "ready" &&
+            imports.data?.buildId &&
+            baseline !== imports.data.buildId && (
+              <>
+                {" · "}
+                <Link
+                  to={`/maintenance?compare=${encodeURIComponent(baseline)}`}
+                >
+                  Compare retained builds
+                </Link>
+              </>
+            )}
         </div>
       ) : null}
 

@@ -5,8 +5,15 @@ import type {
   StrategyResult,
 } from "../../shared/analytics.js";
 import type { Strategy } from "../../shared/domain.js";
+import { groupBy } from "../../shared/group-by.js";
 import { normalizeStrategyDescription } from "../../shared/symbols.js";
-import { dailySeries, Money, summarizePerformance } from "./performance.js";
+import {
+  closedStats,
+  dailySeries,
+  Money,
+  sum,
+  summarizePerformance,
+} from "./performance.js";
 import { invalid } from "./query.js";
 import { summarizeRealizedPnl } from "./realized.js";
 import {
@@ -43,42 +50,57 @@ function group(
   label: string,
   rows: Strategy[],
 ): GroupRow {
-  const p = summarizePerformance({ ...scope, closed: rows, currentOpen: [] });
   return {
     key,
     label,
-    closed: p.closed,
-    eligible: p.eligible,
-    missing: p.missing,
-    wins: p.wins,
-    losses: p.losses,
-    breakeven: p.breakeven,
-    pnl: p.pnl,
-    winRatePct: p.winRatePct,
+    ...closedStats({ closed: rows, query: scope.query }).summary,
   };
+}
+/** Bound both inferred and explicit endpoints before generating a report. */
+export function monthlySpan({ query, closed, executions }: AnalyticsScope) {
+  let first = query.from,
+    last = query.to;
+  const observe = (date: string | null) => {
+    if (!date) return;
+    if (!query.from && (!first || date < first)) first = date;
+    if (!query.to && (!last || date > last)) last = date;
+  };
+  if (!first || !last) {
+    for (const row of closed) observe(row.closeDate);
+    for (const row of executions) observe(row.date);
+  }
+  if (!first || !last) return { year: 0, month: 0, monthCount: 0 };
+  const year = Number(first.slice(0, 4)),
+    month = Number(first.slice(5, 7));
+  const monthCount =
+    (Number(last.slice(0, 4)) - year) * 12 +
+    Number(last.slice(5, 7)) -
+    month +
+    1;
+  if (monthCount > 1200)
+    invalid(
+      "Monthly analytics support at most 1,200 months. Select a narrower date range.",
+    );
+  return { year, month, monthCount };
 }
 export function aggregateAnalytics(
   snapshot: AnalyticsSnapshot,
   query: AnalyticsQuery,
 ): AnalyticsResponse {
-  const scope = resolveScope(snapshot, query);
-  snapshot = scope.snapshot;
-  const performance = summarizePerformance(scope);
+  return aggregateScope(resolveScope(snapshot, query));
+}
+export function aggregateScope(scope: AnalyticsScope): AnalyticsResponse {
+  const { snapshot, query } = scope;
+  const daily = dailySeries(scope);
+  const performance = summarizePerformance(scope, daily);
   const transactions = summarizeTransactions(scope);
   const breakdown = (dim: "strategyType" | "underlying") => {
     const key = (s: Strategy) =>
       dim === "strategyType"
         ? `value:${s.type}`
         : (scope.attribution.get(s.id)?.underlying ?? "__unknown__");
-    return [...new Set(scope.closed.map(key))]
-      .map((k) =>
-        group(
-          scope,
-          k,
-          bucketLabel(k),
-          scope.closed.filter((s) => key(s) === k),
-        ),
-      )
+    return [...groupBy(scope.closed, key)]
+      .map(([k, rows]) => group(scope, k, bucketLabel(k), rows))
       .sort((a, b) =>
         a.pnl === null
           ? b.pnl === null
@@ -89,52 +111,33 @@ export function aggregateAnalytics(
             : new Money(b.pnl).cmp(a.pnl) || a.key.localeCompare(b.key),
       );
   };
-  const months = [
-    ...new Set([
-      ...scope.closed.map((s) => (s.closeDate ?? "").slice(0, 7)),
-      ...scope.executions.map((e) => e.date.slice(0, 7)),
-    ]),
-  ].sort();
-  // Bound calendar work by observed endpoints; no dense daily expansion.
-  const first = query.from?.slice(0, 7) ?? months[0],
-    last = query.to?.slice(0, 7) ?? months.at(-1);
+  const closedByMonth = groupBy(scope.closed, (s) =>
+    (s.closeDate ?? "").slice(0, 7),
+  );
+  const executionsByMonth = groupBy(scope.executions, (e) =>
+    e.date.slice(0, 7),
+  );
+  const { year, month, monthCount } = monthlySpan(scope);
+  let y = year,
+    m = month;
   const filled: string[] = [];
-  if (first && last) {
-    let y = Number(first.slice(0, 4)),
-      m = Number(first.slice(5));
-    const monthCount =
-      (Number(last.slice(0, 4)) - y) * 12 + Number(last.slice(5)) - m + 1;
-    // Check both explicit query endpoints and inferred evidence endpoints before
-    // expanding the calendar. Never silently truncate financial summaries.
-    if (monthCount > 1200)
-      invalid(
-        "Monthly analytics support at most 1,200 months. Select a narrower date range.",
-      );
-    for (let offset = 0; offset < monthCount; offset++) {
-      filled.push(
-        `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}`,
-      );
-      if (++m > 12) {
-        m = 1;
-        y++;
-      }
+  for (let offset = 0; offset < monthCount; offset++) {
+    filled.push(`${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}`);
+    if (++m > 12) {
+      m = 1;
+      y++;
     }
   }
   const monthly = filled.map((month) => {
-    const closed = scope.closed.filter((s) =>
-      (s.closeDate ?? "").startsWith(month),
-    );
-    const tx = summarizeTransactions({
-      ...scope,
-      executions: scope.executions.filter((e) => e.date.startsWith(month)),
-    });
+    const closed = closedByMonth.get(month) ?? [];
+    const tx = executionsByMonth.get(month) ?? [];
     const g = group(scope, month, month, closed);
     return {
       ...g,
       pnl: closed.length ? g.pnl : "0",
       month,
-      executions: tx.executions,
-      netCash: tx.executions ? tx.netCash : "0",
+      executions: tx.length,
+      netCash: tx.length ? sum(tx.map((e) => e.netCash)) : "0",
     };
   });
   const recent = [...scope.closed].sort(
@@ -170,7 +173,7 @@ export function aggregateAnalytics(
       ? { realizedPnl: summarizeRealizedPnl(scope) }
       : {}),
     transactions,
-    daily: dailySeries(scope),
+    daily,
     monthly,
     byStrategyType: breakdown("strategyType"),
     byUnderlying: breakdown("underlying"),

@@ -26,18 +26,31 @@ The checkboxes track resolution. Mark an entry complete after its closure check 
 - [x] **P2** [R10 · Cross-account adjusted-option matching](#r10)
 - [x] **P1** [R11 · Decimal spelling removes a cash settlement](#r11)
 - [x] **P2** [R12 · Colliding action IDs drop an assignment link](#r12)
-- [ ] **P3** [R13 · CSV timestamp support for explicit offsets](#r13) — support decision needed
-- [ ] **P2** [R14 · Transaction CSV loses account identifiers](#r14)
-- [ ] **P3** [R15 · Quantity sort misorders paginated transactions](#r15)
-- [ ] **P2** [R16 · Packaged offline maintenance commands fail](#r16)
-- [ ] **P2** [R17 · Backup accepts an altered retained original](#r17)
-- [ ] **P2** [R18 · Restored preview offers an impossible commit](#r18)
-- [ ] **P2** [R19 · Shutdown loses the backup completion receipt](#r19)
-- [ ] **P2** [R20 · Offline backup snapshots an interrupted restore](#r20)
-- [ ] **P2** [R21 · Late model check hides current verification](#r21)
-- [ ] **P2** [R22 · Model probe accepts a missing argument](#r22)
-- [ ] **P2** [R23 · Simultaneous limits leave chat open](#r23)
-- [ ] **P2** [R24 · Retrying a lost acknowledgement duplicates a turn](#r24)
+- [x] **P3** [R13 · CSV timestamp support for explicit offsets](#r13) — local wall-clock timestamps only, see the [setup guide](../SETUP.md)
+- [x] **P2** [R14 · Transaction CSV loses account identifiers](#r14)
+- [x] **P3** [R15 · Quantity sort misorders paginated transactions](#r15)
+- [x] **P2** [R16 · Packaged offline maintenance commands fail](#r16)
+- [x] **P2** [R17 · Backup accepts an altered retained original](#r17)
+- [x] **P2** [R18 · Restored preview offers an impossible commit](#r18)
+- [x] **P2** [R19 · Shutdown loses the backup completion receipt](#r19)
+- [x] **P2** [R20 · Offline backup snapshots an interrupted restore](#r20)
+- [x] **P2** [R21 · Late model check hides current verification](#r21)
+- [x] **P2** [R22 · Model probe accepts a missing argument](#r22)
+- [x] **P2** [R23 · Simultaneous limits leave chat open](#r23)
+- [x] **P2** [R24 · Retrying a lost acknowledgement duplicates a turn](#r24)
+
+## December 29 follow-up
+
+R13–R24 were addressed in the working tree after `f376122`. The detailed evidence below still describes the original behavior.
+
+| IDs | Resolution and regression coverage |
+|---|---|
+| R13 | Keep offset-bearing timestamps quarantined to preserve trading dates. [Cross-midnight fixture](../../test/integration/journal-insights.test.ts) |
+| R14–R15 | Preserve account cells and compare quantities exactly before pagination. [CSV](../../test/unit/analytics-csv.test.ts) and [HTTP](../../test/integration/http.test.ts) |
+| R16 | Run the compiled maintenance commands across separate volumes. [Docker drill](../../scripts/docker-smoke.mjs) |
+| R17–R20 | Validate staged originals, expire missing previews, drain backup jobs and refuse backup during interrupted restore. [Backup](../../test/integration/backup.test.ts), [restore](../../test/integration/restore-hardening.test.ts) and [signals](../../test/integration/backup-signals.test.ts) |
+| R21–R22 | Scope model checks to the current revision and validate probe arguments. [Models](../../test/integration/models.test.ts) |
+| R23–R24 | Retain thread limits and reuse pending message IDs on retry. [Chat limits](../../test/integration/chat.test.ts) and [browser retries](../../e2e/chat.spec.ts) |
 
 ## P1 resolution
 

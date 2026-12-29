@@ -4,7 +4,7 @@ import {
   decisionWatermark,
   effectiveDecisions,
   readDecisions,
-} from "../decisions/service.js";
+} from "../decisions/read.js";
 import { LEDGER_PARSER_VERSION } from "../ledger/normalize.js";
 import type { Store } from "../storage/database.js";
 import { type LedgerImportRef, manifestHash } from "../storage/ledger.js";

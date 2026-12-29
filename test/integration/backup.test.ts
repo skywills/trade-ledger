@@ -34,6 +34,7 @@ import {
   commitImport,
   listImports,
   previewImport,
+  readPreviewSummary,
 } from "../../src/server/imports/service.js";
 import { JobService } from "../../src/server/jobs/service.js";
 import { LEDGER_PARSER_VERSION } from "../../src/server/ledger/normalize.js";
@@ -41,6 +42,7 @@ import {
   createBackup,
   listBackupEntries,
 } from "../../src/server/maintenance/backup.js";
+import { startBackupJob } from "../../src/server/maintenance/backup-job.js";
 import {
   acquireDataDirLock,
   isDataDirLocked,
@@ -109,13 +111,13 @@ async function seedStore(store: Store): Promise<void> {
   });
 }
 
-async function withFreshStore(
+async function withFreshStore<T>(
   dir: string,
-  run: (store: Store) => Promise<void>,
-): Promise<void> {
+  run: (store: Store) => Promise<T>,
+): Promise<T> {
   const store = openStore(dir);
   try {
-    await run(store);
+    return await run(store);
   } finally {
     await closeStore(store);
   }
@@ -653,6 +655,89 @@ describe("consistent backup and offline restore", () => {
     const jobResponse = await app.inject(`/api/jobs/${jobId}`);
     expect(jobResponse.json()).toMatchObject({
       job: { status: expect.not.stringMatching("complete") },
+    });
+  });
+});
+
+describe("verified recovery", () => {
+  it("preserves the previous archive on a same-length original mutation", async () => {
+    await withFreshStore(trackTemp("source-"), async (store) => {
+      const archive = join(store.dataDir, "backup.tar");
+      const id = await commitBytes(store, "spread.csv", fixtures.spread);
+      const manifest = await createBackup(store, archive);
+      const saved = readFileSync(archive);
+      const original = join(store.dataDir, manifest.originals[0]?.path ?? "");
+      const bytes = readFileSync(original);
+      bytes[0] = 0;
+      writeFileSync(original, bytes);
+      await expect(createBackup(store, archive)).rejects.toMatchObject({
+        code: "BACKUP_SOURCE_INCOMPLETE",
+        message: expect.stringContaining(id),
+      });
+      expect(readFileSync(archive).equals(saved)).toBe(true);
+    });
+  });
+
+  it("verifies without restoring and requires re-upload only for missing preview bytes", async () => {
+    const dir = trackTemp("source-");
+    const target = trackTemp("target-");
+    const archive = join(dir, "backups", "abc.tar");
+    const createdAt = await withFreshStore(dir, async (store) => {
+      await seedStore(store);
+      const duplicate = await previewImport(store, {
+        filename: "duplicate.csv",
+        bytes: fixtures.spread,
+        timezone: "UTC",
+      });
+      const unique = await previewImport(store, {
+        filename: "unique.csv",
+        bytes: Buffer.concat([fixtures.spread, Buffer.from("\n")]),
+        timezone: "UTC",
+      });
+      const manifest = await createBackup(store, archive);
+      await restoreBackup(archive, target);
+      await withFreshStore(target, async (restored) => {
+        expect(() => readPreviewSummary(restored, unique.id)).toThrow(
+          /upload.*again/i,
+        );
+        await expect(commitImport(restored, unique.id)).rejects.toMatchObject({
+          statusCode: 410,
+        });
+        await expect(
+          commitImport(restored, duplicate.id),
+        ).resolves.toMatchObject({ duplicate: true });
+      });
+      return manifest.createdAt;
+    });
+    const app = await createApp(readConfig({ DATA_DIR: target }));
+    openApps.push(app);
+    const listing = await app.inject({ url: "/api/maintenance/backups" });
+    expect(listing.json().lastRestoredAt).toEqual(expect.any(String));
+    const source = await createApp(readConfig({ DATA_DIR: dir }));
+    openApps.push(source);
+    const verified = await source.inject({
+      url: "/api/maintenance/backups/abc/verify",
+    });
+    expect(verified.json()).toEqual({
+      createdAt,
+      importCount: 1,
+      decisionWatermark: 2,
+    });
+    expect(
+      (await source.inject({ url: "/api/maintenance/backups" })).json()
+        .lastRestoredAt,
+    ).toBeNull();
+  });
+
+  it("drains an accepted backup through publication and the terminal job write", async () => {
+    await withFreshStore(trackTemp("drain-"), async (store) => {
+      const jobs = new JobService(store);
+      const id = await startBackupJob(store, jobs);
+      await shutdown(store);
+      expect(jobs.read(id)?.status).toBe("complete");
+      expect(readdirSync(join(store.dataDir, "backups"))).toEqual([
+        `${id}.tar`,
+      ]);
     });
   });
 });

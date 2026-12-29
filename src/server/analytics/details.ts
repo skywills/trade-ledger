@@ -14,10 +14,10 @@ import {
   realizedLifecycleRows,
   unresolvedRealizedExecutions,
 } from "./realized.js";
-import { resolveScope, selectedPnl } from "./scope.js";
+import { type AnalyticsScope, resolveScope, selectedPnl } from "./scope.js";
 import type { AnalyticsSnapshot } from "./snapshot.js";
 export function checkBuild(
-  snapshot: AnalyticsSnapshot,
+  snapshot: Pick<AnalyticsSnapshot, "buildId">,
   expected?: string,
 ): void {
   if (expected && snapshot.buildId !== expected)
@@ -32,7 +32,13 @@ export function selectAnalyticsDetails(
   query: DetailQuery,
 ): AnalyticsDetailsResponse {
   checkBuild(snapshot, query.expectedBuildId);
-  const scope = resolveScope(snapshot, query);
+  return selectScopeDetails(resolveScope(snapshot, query), query);
+}
+export function selectScopeDetails(
+  scope: AnalyticsScope,
+  query: DetailQuery,
+): AnalyticsDetailsResponse {
+  const { snapshot } = scope;
   query = {
     ...query,
     ...scope.query,

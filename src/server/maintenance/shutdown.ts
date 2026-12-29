@@ -1,6 +1,7 @@
 import { cancelActiveBuilds, drainActiveBuilds } from "../builds/service.js";
 import { cancelActiveChats, drainActiveChats } from "../chat/service.js";
 import type { Store } from "../storage/database.js";
+import { drainBackups } from "./backup-job.js";
 
 export interface ShutdownOptions {
   readonly cancelChats?: () => void;
@@ -12,10 +13,9 @@ export interface ShutdownOptions {
 /**
  * Graceful termination. Cancels in-flight chat turns through each thread's
  * session, aborts every in-flight rebuild so a candidate observed mid-flight is
- * cancelled before it can be activated, then awaits both until settled. The
- * writer queue is drained, but the active build pointer is never touched, so a
- * partial generation can never become active. The store stays open; the caller
- * closes the app (and its store) afterwards.
+ * cancelled before it can be activated, then awaits both until settled.
+ * Accepted backups finish publishing before the writer queue drains.
+ * The caller closes the app and store afterwards.
  */
 export async function shutdown(
   store: Store,
@@ -32,5 +32,6 @@ export async function shutdown(
   cancelBuilds();
 
   await Promise.all([drainChats(), drainBuilds()]);
+  await drainBackups(store);
   await store.queue.drain();
 }

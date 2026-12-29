@@ -254,3 +254,26 @@ export function latestExecutionBound(execution: Execution): number {
     : Math.ceil(value.latest.nano / 1000000);
   return value.latest.second * 1000 + milliseconds;
 }
+
+/** A timed fill compares to itself. Date-only and malformed values don't.
+ * Absolute instants, one named wall clock, or one report's unzoned wall
+ * clock each give a total order. Never sort a mixture of those frames. */
+export function oneClock(rows: readonly TimeSource[]): boolean {
+  const first = rows[0];
+  if (!first) return true;
+  const offset = /(?:Z|[+-]\d{2}:?\d{2})$/;
+  const absolute = offset.test(first.rawDateTime.trim());
+  const report = first.sources[0]?.importId;
+  return rows.every((row) => {
+    if (
+      offset.test(row.rawDateTime.trim()) !== absolute ||
+      compareExecutionTime(row, row) !== 0
+    )
+      return false;
+    if (absolute) return true;
+    if (row.timezone !== first.timezone) return false;
+    return (
+      row.timezone !== null || row.sources.some((s) => s.importId === report)
+    );
+  });
+}

@@ -5,7 +5,11 @@ import {
   normalizeUnderlyingKey,
   underlyingSymbol,
 } from "../../shared/symbols.js";
-import { lifecycleExecutions, lifecycleSnapshot } from "./lifecycles.js";
+import {
+  indexLifecycleMembers,
+  lifecycleExecutions,
+  lifecycleSnapshot,
+} from "./lifecycles.js";
 import { invalid } from "./query.js";
 import type { AnalyticsSnapshot } from "./snapshot.js";
 export const bucket = (values: readonly string[]): string => {
@@ -38,6 +42,7 @@ export function selectedPnl(s: Strategy, q: AnalyticsQuery): string | null {
 }
 export interface AnalyticsOptions {
   campaignName?: string | undefined;
+  accounts: string[];
   currencies: string[];
   symbols: string[];
   underlyings: { key: string; label: string }[];
@@ -54,6 +59,7 @@ export interface AnalyticsScope {
   unresolved: Strategy[];
   undatedClosed: Strategy[];
   executions: Execution[];
+  lifecycleMembers: ReturnType<typeof indexLifecycleMembers> | undefined;
   attribution: Map<string, { underlying: string; assetClass: string }>;
   excludedUnallocated: number;
 }
@@ -115,6 +121,15 @@ export function resolveScope(
       .map((x) => x.underlying)
       .concat(executions.map((e) => `value:${underlyingSymbol(e.instrument)}`)),
   );
+  const currencies = sorted([
+    ...all.map((s) => s.currency),
+    ...executions.map((e) => e.currency),
+  ]);
+  const matchesAccount = (s: Strategy) =>
+    !input.account ||
+    (lifecycleMode
+      ? cycles.get(s.id)?.account === input.account
+      : members.get(s.id)?.some((e) => e.account === input.account));
   const options: AnalyticsOptions = {
     ...(input.campaignId
       ? {
@@ -123,10 +138,20 @@ export function resolveScope(
           )?.name,
         }
       : {}),
-    currencies: sorted([
-      ...all.map((s) => s.currency),
-      ...executions.map((e) => e.currency),
-    ]),
+    accounts: sorted(
+      [
+        ...executions.map((e) => e.account),
+        ...[...cycles.values()].map((c) => c.account),
+      ].filter(Boolean),
+    ),
+    currencies: input.account
+      ? sorted([
+          ...all.filter(matchesAccount).map((s) => s.currency),
+          ...executions
+            .filter((e) => e.account === input.account)
+            .map((e) => e.currency),
+        ])
+      : currencies,
     symbols: sorted(
       executions.map((e) => normalizeSymbol(e.instrument.symbol)),
     ),
@@ -143,19 +168,14 @@ export function resolveScope(
       : {}),
     currency: input.currency ?? options.currencies[0],
   };
-  if (query.currency && !options.currencies.includes(query.currency))
+  if (query.currency && !currencies.includes(query.currency))
     invalid("Currency is not present in this snapshot.");
   const selected = all.filter(
     (s) =>
       s.currency === query.currency &&
       (!query.campaignId ||
         cycles.get(s.id)?.campaignId === query.campaignId) &&
-      (!query.account ||
-        (lifecycleMode
-          ? cycles.get(s.id)?.account === query.account
-          : (members.get(s.id) ?? []).some(
-              (e) => e.account === query.account,
-            ))) &&
+      matchesAccount(s) &&
       (!query.strategyType || s.type === query.strategyType) &&
       (!query.underlying ||
         attribution.get(s.id)?.underlying === query.underlying) &&
@@ -204,7 +224,12 @@ export function resolveScope(
         query.underlying === "__unknown__" ||
         `value:${underlyingSymbol(e.instrument)}` === query.underlying),
   );
+  const lifecycleMembers =
+    lifecycleMode && strategySpecific
+      ? indexLifecycleMembers(snapshot)
+      : undefined;
   return {
+    lifecycleMembers,
     snapshot,
     query,
     options,
@@ -220,10 +245,9 @@ export function resolveScope(
     undatedClosed: selected.filter(
       (s) => s.status === "closed" && (!s.closeDate || !validDay(s.closeDate)),
     ),
-    executions:
-      lifecycleMode && strategySpecific
-        ? lifecycleExecutions(snapshot, selectedIds, scopedExec)
-        : scopedExec,
+    executions: lifecycleMembers
+      ? lifecycleExecutions(snapshot, selectedIds, scopedExec, lifecycleMembers)
+      : scopedExec,
     excludedUnallocated: strategySpecific
       ? baseExec.filter((e) => !allocated.has(e.key)).length
       : 0,

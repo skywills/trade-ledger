@@ -1,7 +1,14 @@
 import { formatMoney } from "../../shared/money.js";
 import { useJson } from "../api.js";
-import { BuildBadge, ErrorPanel, Loading, TableScroll } from "../components.js";
-import { Link } from "../navigation.js";
+import {
+  BuildBadge,
+  ErrorPanel,
+  Loading,
+  PageLinks,
+  pageNumber,
+  TableScroll,
+} from "../components.js";
+import { Link, navigate, useQuery } from "../navigation.js";
 import { LifecycleListSchema } from "./api.js";
 import { BuildAction } from "./BuildAction.js";
 import { ConnectionQueue, useConnectionSelection } from "./ConnectionQueue.js";
@@ -9,14 +16,26 @@ import { LifecycleIssues } from "./LifecycleIssues.js";
 import "./lifecycles.css";
 export function LifecyclesPage() {
   const selection = useConnectionSelection();
-  const remote = useJson("/api/lifecycles", LifecycleListSchema);
+  const query = useQuery();
+  const page = pageNumber(query.get("page"));
+  const issuePage = pageNumber(query.get("issuePage"));
+  const expected = query.get("expectedBuildId");
+  const remote = useJson(
+    `/api/lifecycles?page=${page}&issuePage=${issuePage}${expected ? `&expectedBuildId=${encodeURIComponent(expected)}` : ""}`,
+    LifecycleListSchema,
+  );
+  const refresh = () => {
+    if (expected || page !== 1 || issuePage !== 1)
+      navigate("/lifecycles", { replace: true });
+    else remote.reload();
+  };
   if (remote.status === "loading")
     return <Loading label="Loading lifecycles…" />;
   if (!remote.data)
     return (
       <ErrorPanel
         message={remote.error?.message ?? "Unable to load lifecycles."}
-        onRetry={remote.reload}
+        onRetry={expected ? refresh : remote.reload}
       />
     );
   const data = remote.data;
@@ -36,14 +55,10 @@ export function LifecyclesPage() {
               ? "Rebuild the journal to view lifecycle results."
               : "Inputs changed. Rebuild to activate the latest decisions."}
           </p>
-          <BuildAction onBuilt={remote.reload} />
+          <BuildAction onBuilt={refresh} />
         </div>
       )}
-      <ConnectionQueue
-        selection={selection}
-        data={data}
-        onChanged={remote.reload}
-      />
+      <ConnectionQueue selection={selection} data={data} onChanged={refresh} />
       {projection && (
         <>
           <TableScroll label="Trade lifecycles">
@@ -60,7 +75,7 @@ export function LifecyclesPage() {
                 </tr>
               </thead>
               <tbody>
-                {projection.lifecycles.map((l) => (
+                {(data.items ?? projection.lifecycles).map((l) => (
                   <tr key={l.id}>
                     <td>
                       <Link
@@ -86,7 +101,20 @@ export function LifecyclesPage() {
               </tbody>
             </table>
           </TableScroll>
-          {!projection.lifecycles.length && (
+          {data.total !== undefined && (
+            <>
+              <p>{data.total} lifecycles</p>
+              <PageLinks
+                page={page}
+                pageSize={data.pageSize ?? 25}
+                total={data.total}
+                href={(n) =>
+                  `/lifecycles?page=${n}${issuePage > 1 ? `&issuePage=${issuePage}` : ""}&expectedBuildId=${encodeURIComponent(data.buildId ?? "")}`
+                }
+              />
+            </>
+          )}
+          {(data.total ?? projection.lifecycles.length) === 0 && (
             <p>
               No lifecycles yet. <Link to="/imports">Import trades</Link> to
               begin.
@@ -109,10 +137,24 @@ export function LifecyclesPage() {
               </li>
             ))}
           </ul>
+          {data.issueTotal !== undefined && data.issueTotal > 25 && (
+            <p>{data.issueTotal} lifecycle issues</p>
+          )}
           <LifecycleIssues
             projection={projection}
             buildId={data.buildId ?? ""}
           />
+          {data.issueTotal !== undefined && (
+            <PageLinks
+              label="Lifecycle issue pages"
+              page={issuePage}
+              pageSize={25}
+              total={data.issueTotal}
+              href={(n) =>
+                `/lifecycles?page=${page}&issuePage=${n}&expectedBuildId=${encodeURIComponent(data.buildId ?? "")}`
+              }
+            />
+          )}
         </>
       )}
     </section>

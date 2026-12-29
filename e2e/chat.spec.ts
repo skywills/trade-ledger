@@ -320,3 +320,119 @@ test("scrolls to the latest thinking delta while streaming", async ({ page, requ
   }
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeHidden();
 });
+
+for (const screen of ["home", "thread"]) {
+  test(`retries a lost acknowledgement on ${screen} without a second turn`, async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    inference = await startInferenceServer({
+      planGateTool: "get_pnl_summary",
+      plan: [
+        { kind: "text", text: "Initial reply" },
+        { kind: "text", text: "Edited reply" },
+      ],
+    });
+    await configureModel(request, baseURL, inference.url);
+    const baseline = inference.receivedRequests().length;
+    if (screen === "thread") {
+      const created = await request.post("/api/chat/threads", {
+        headers: { origin: baseURL },
+        data: {},
+      });
+      await page.goto(`/chat/${(await created.json()).thread.id}`);
+    } else {
+      await page.goto("/chat");
+    }
+    const keys: string[] = [];
+    const replies: unknown[] = [];
+    let url = "";
+    await page.route("**/api/chat/threads/*/messages", async (route) => {
+      url = route
+        .request()
+        .url()
+        .replace(/\/messages$/, "");
+      keys.push(route.request().postDataJSON().clientMessageId);
+      const response = await route.fetch();
+      expect(response.status()).toBe(202);
+      replies.push(await response.json());
+      if (keys.length === 1 || keys.length === 3) await route.abort();
+      else await route.fulfill({ response });
+    });
+    const input = page.getByTestId("composer-input");
+    const send = page.getByTestId("composer-send");
+    const failed = page.getByText("Send failed.");
+    const detail = async () => (await request.get(url)).json();
+    await input.fill("A question");
+    await send.click();
+    await expect(failed).toBeVisible();
+    await expect.poll(async () => (await detail()).thread.status).toBe("idle");
+    await send.click();
+    await expect(input).toHaveValue("");
+    await expect(failed).toBeHidden();
+    expect(keys[1]).toBe(keys[0]);
+    expect(replies[1]).toEqual(replies[0]);
+    expect((await detail()).messages).toHaveLength(2);
+    expect(inference.receivedRequests()).toHaveLength(baseline + 1);
+
+    // A new draft may intentionally repeat a successful message.
+    await input.fill("A question");
+    await send.click();
+    await expect(failed).toBeVisible();
+    await expect.poll(async () => (await detail()).thread.status).toBe("idle");
+    expect(keys[2]).not.toBe(keys[1]);
+    if (screen === "home") {
+      await input.fill("A different question");
+    } else {
+      await page.locator('input[type="file"]').setInputFiles({
+        name: "spread.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(fixtures.spread),
+      });
+      await expect(page.getByTestId("attachment-chip")).toContainText(
+        "spread.csv",
+      );
+    }
+    await send.click();
+    await expect(input).toHaveValue("");
+    expect(keys[3]).not.toBe(keys[2]);
+    await expect.poll(async () => (await detail()).thread.status).toBe("idle");
+    expect((await detail()).messages).toHaveLength(6);
+    expect(inference.receivedRequests()).toHaveLength(baseline + 3);
+  });
+}
+
+test("quality evidence opens an editable agent draft without sending a message", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  inference = await startInferenceServer({
+    mode: "tool-call",
+    planGateTool: "get_pnl_summary",
+    plan: [],
+  });
+  await configureModel(request, baseURL ?? "", inference.url);
+  const headers = { origin: baseURL };
+  const { jobId } = await (
+    await request.post("/api/builds", { headers, data: { mode: "full" } })
+  ).json();
+  await expect
+    .poll(
+      async () =>
+        (await (await request.get(`/api/jobs/${jobId}`)).json()).job.status,
+    )
+    .toBe("complete");
+  const threads = await (await request.get("/api/chat/threads")).json();
+  await page.goto("/review");
+  await page.getByText("Journal quality", { exact: true }).click();
+  await page.getByRole("button", { name: "Draft quality question" }).click();
+  await expect(page.getByTestId("composer-input")).toHaveValue(
+    /Prioritize reconciliation issues.*[\s\S]*buildId/,
+  );
+  await expect(page).toHaveURL(/\/chat$/);
+  expect(await (await request.get("/api/chat/threads")).json()).toEqual(
+    threads,
+  );
+});

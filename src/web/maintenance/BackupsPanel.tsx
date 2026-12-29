@@ -12,11 +12,50 @@ import { ErrorPanel } from "../components.js";
 const path = "/api/maintenance/backups";
 const Archives = z.array(z.object({ id: z.string(), createdAt: z.string() }));
 const History = z.object({
+  lastRestoredAt: z.string().nullable().optional(),
   latest: JobSchema.nullable(),
   archives: Archives,
   unverifiedArchives: Archives.default([]),
 });
 
+const Verification = z.object({
+  createdAt: z.string(),
+  importCount: z.number(),
+  decisionWatermark: z.number(),
+});
+export function Verify({ id }: { id: string }) {
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  async function verify() {
+    setBusy(true);
+    setStatus("Checking archive…");
+    try {
+      const result = await requestJson(
+        `${path}/${id}/verify`,
+        Verification,
+        "GET",
+      );
+      setStatus(
+        `Verified · ${new Date(result.createdAt).toLocaleString()} · ${result.importCount} imports · Decision ${result.decisionWatermark}`,
+      );
+    } catch (error) {
+      setStatus(
+        error instanceof Error ? error.message : "Verification failed.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      {" "}
+      <button type="button" disabled={busy} onClick={() => void verify()}>
+        Verify backup
+      </button>{" "}
+      <span role="status">{status}</span>
+    </>
+  );
+}
 export function BackupsPanel() {
   const { data, error, status, reload } = useJson(path, History);
   const [starting, setStarting] = useState(false);
@@ -54,6 +93,11 @@ export function BackupsPanel() {
       >
         Create backup
       </button>
+      {data?.lastRestoredAt && (
+        <p>
+          Last restored here · {new Date(data.lastRestoredAt).toLocaleString()}
+        </p>
+      )}
       {latest && (
         <p role="status" data-testid="backup-status">
           Backup {latest.status}
@@ -74,6 +118,7 @@ export function BackupsPanel() {
                   {new Date(archive.createdAt).toLocaleString()} ·{" "}
                   {archive.id.slice(0, 8)}
                 </a>
+                <Verify id={archive.id} />
               </li>
             ))}
           </ul>
@@ -95,6 +140,7 @@ export function BackupsPanel() {
                   {new Date(archive.createdAt).toLocaleString()} ·{" "}
                   {archive.id.slice(0, 8)}
                 </a>
+                <Verify id={archive.id} />
               </li>
             ))}
           </ul>

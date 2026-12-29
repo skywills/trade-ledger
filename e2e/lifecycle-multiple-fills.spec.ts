@@ -265,7 +265,7 @@ test("confirms all WFC opening fills with their explicit closing source partitio
         },
       });
     };
-    await page.route("**/api/lifecycles", delayedConnections);
+    await page.route("**/api/lifecycles?*", delayedConnections);
     await page.getByTestId("composer-send").click();
     const agentCard = page.getByTestId("proposal-list");
     try {
@@ -275,7 +275,7 @@ test("confirms all WFC opening fills with their explicit closing source partitio
       ).toHaveCount(0);
     } finally {
       releaseConnections();
-      await page.unroute("**/api/lifecycles", delayedConnections);
+      await page.unroute("**/api/lifecycles?*", delayedConnections);
     }
     await expect(agentCard.getByRole("alert")).toBeVisible();
     await expect(

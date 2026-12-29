@@ -68,6 +68,9 @@ jobs:
           path: coverage/
           if-no-files-found: warn
 
+      - name: Synthetic performance regression checks
+        run: npm run test:performance
+
       - name: Build and smoke test compiled server
         run: npm run test:build-smoke
 

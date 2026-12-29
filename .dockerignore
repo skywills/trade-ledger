@@ -21,3 +21,12 @@ docs
 # Keep scripts out of the image but leave the Dockerfile build self-contained.
 scripts
 *.md
+
+# Local exports, credentials and planning worktrees
+sample_data
+.aws
+.agents
+.codex
+.nax
+.worktrees
+probe

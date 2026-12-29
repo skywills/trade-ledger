@@ -9,14 +9,20 @@ import {
 export type DashboardView =
   | "overview"
   | "analysis"
+  | "insights"
   | "reports"
   | "open-positions";
-export type Preset =
-  | "all"
-  | "this-month"
-  | "last-month"
-  | "this-year"
-  | "custom";
+const presets = [
+  "all",
+  "today",
+  "this-week",
+  "last-week",
+  "this-month",
+  "last-month",
+  "this-year",
+  "custom",
+] as const;
+export type Preset = (typeof presets)[number];
 export interface DashboardQueryState {
   query: AnalyticsQuery;
   preset: Preset;
@@ -58,6 +64,24 @@ export function readDashboardQuery(
       : view === "reports"
         ? "this-month"
         : "all")) as Preset;
+  if (!raw.from && !raw.to) {
+    if (preset === "today") {
+      raw.from = today;
+      raw.to = today;
+    } else if (preset === "this-week" || preset === "last-week") {
+      const monday = new Date(today + "T00:00:00Z");
+      const daysSinceMonday = (monday.getUTCDay() + 6) % 7;
+      monday.setUTCDate(
+        monday.getUTCDate() -
+          daysSinceMonday -
+          (preset === "last-week" ? 7 : 0),
+      );
+      raw.from = monday.toISOString().slice(0, 10);
+      const sunday = new Date(monday);
+      sunday.setUTCDate(sunday.getUTCDate() + 6);
+      raw.to = sunday.toISOString().slice(0, 10);
+    }
+  }
   if (preset !== "all" && preset !== "custom" && !raw.from && !raw.to) {
     const year = Number(today.slice(0, 4)),
       month = Number(today.slice(5, 7));
@@ -125,9 +149,7 @@ export function readDashboardQuery(
               ),
             )
           : {},
-    error: !["all", "this-month", "last-month", "this-year", "custom"].includes(
-      preset,
-    )
+    error: !presets.includes(preset)
       ? "Choose a valid period."
       : parsed.success
         ? null

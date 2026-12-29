@@ -64,9 +64,10 @@ export function ResetJournal({ onReset }: { onReset: () => void }) {
     <section className="card">
       <h3>Reset journal data</h3>
       <p>
-        Permanently clear imported data, trades, builds, review decisions,
-        analysis runs and conversations. Model profiles, their verification and
-        default selection, and existing backup archives are kept.
+        Permanently clear imported data, trades, builds, saved reviews, review
+        decisions, analysis runs and conversations. Model profiles, their
+        verification and default selection, and existing backup archives are
+        kept.
       </p>
       <p>
         Create a backup above first if you may need this data later. Wait for

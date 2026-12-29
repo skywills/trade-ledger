@@ -10,6 +10,7 @@ import type {
   Strategy,
 } from "../../shared/domain.js";
 import { describeLegs } from "./description.js";
+import { indexLeg } from "./grouping-draft-index.js";
 import { classifyLegs, isDerivative, yearOf } from "./matching.js";
 
 export interface LegRecord {
@@ -128,19 +129,11 @@ export function legOf(
   };
 }
 
-let legWrites = 0;
-
-/** Count of legs added through `addLeg`, so indexes can tell nothing changed. */
-export function legWriteCount(): number {
-  return legWrites;
-}
-
 export function addLeg(
   draft: StrategyDraft,
   leg: LegRecord,
   retainedClose?: LegRecord,
 ): void {
-  legWrites += 1;
   if (leg.role === "open") draft.openingLegs.push(leg);
   if (
     leg.role === "open" &&
@@ -175,6 +168,7 @@ export function addLeg(
     draft.legs.push(leg);
     draft.allocations.push(allocation);
   }
+  indexLeg(draft, leg.instrument);
   if (leg.multiplier === null && isDerivative(leg.instrument)) {
     pushDraftIssue(
       draft,

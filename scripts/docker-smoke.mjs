@@ -8,6 +8,7 @@
 //   - a stored local model profile survives the restart.
 // It removes ONLY the containers, volumes and image it created, all tagged with
 // a unique run label, so it is safe to run beside other Docker workloads.
+import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -16,6 +17,7 @@ const REPO_ROOT = process.cwd();
 const LABEL = `ibkr-smoke-${Date.now()}-${process.pid}`;
 const IMAGE = `ibkr-journal-smoke:${LABEL}`;
 const VOLUME = `${LABEL}-data`;
+const RESTORED_VOLUME = `${LABEL}-restored`;
 const ALLOWED_ORIGIN_PORT = "3000";
 
 // A minimal synthetic Flex CSV: one opening option execution yields exactly one
@@ -135,6 +137,10 @@ async function commitSyntheticImport(origin) {
     throw new Error("first import was unexpectedly reported as a duplicate");
   }
 
+  await rebuild(origin);
+}
+
+async function rebuild(origin) {
   const build = await fetch(`${origin}/api/builds`, {
     method: "POST",
     headers: { origin, "content-type": "application/json" },
@@ -192,6 +198,24 @@ async function importedTotal(origin) {
   const response = await fetch(`${origin}/api/imports?pageSize=10`);
   const body = await response.json();
   return body.total;
+}
+
+async function readSingle(origin, resource) {
+  const response = await fetch(`${origin}/api/${resource}`);
+  assert.equal(response.status, 200, resource);
+  const { total, items } = await response.json();
+  assert.equal(total, 1, resource);
+  return items[0];
+}
+
+async function recoveryState(origin) {
+  const { currency, openingAmount, cashflow, brokerPnl, reconstructedPnl } =
+    await readSingle(origin, "journal");
+  return {
+    imported: await readSingle(origin, "imports"),
+    decision: await readSingle(origin, "decisions"),
+    totals: { currency, openingAmount, cashflow, brokerPnl, reconstructedPnl },
+  };
 }
 
 const containers = [];
@@ -268,8 +292,43 @@ try {
     throw new Error(`stored local model id was ${String(modelId)}`);
   }
 
+  const { id: strategyId } = await readSingle(origin, "journal");
+  const decision = await fetch(`${origin}/api/decisions`, {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({
+      kind: "notes",
+      clientRequestId: crypto.randomUUID(),
+      sources: [],
+      strategyIds: [strategyId],
+      supersedesId: null,
+      author: "user",
+      payload: { strategyId, text: "Synthetic recovery check" },
+    }),
+  });
+  assert.equal(decision.status, 201, await decision.text());
+  await rebuild(origin);
+  const before = await recoveryState(origin);
+  docker(["stop", "-t", "30", secondName]);
+
+  log("running packaged offline commands and rebuilding on a fresh volume");
+  docker(["volume", "create", "--label", `ibkr-smoke=${LABEL}`, RESTORED_VOLUME]);
+  const run = ["run", "--rm", "--label", `ibkr-smoke=${LABEL}`];
+  const source = [...run, "-v", `${VOLUME}:/data`, IMAGE, "npm", "run"];
+  docker([...source, "backup", "--", "--data-dir", "/data", "--output", "/data/check.tar"]);
+  const verified = JSON.parse(docker([...source, "--silent", "verify", "--", "--archive", "/data/check.tar"]));
+  assert.equal(verified.importCount, 1);
+  assert.equal(verified.decisionWatermark, 1);
+  docker([...run, "-v", `${VOLUME}:/source:ro`, "-v", `${RESTORED_VOLUME}:/data`,
+    IMAGE, "npm", "run", "restore", "--", "--archive", "/source/check.tar", "--data-dir", "/data"]);
+  const restoredName = `${LABEL}-restored`;
+  containers.push(restoredName);
+  origin = await startContainer({ name: restoredName, hostPort, volume: RESTORED_VOLUME });
+  await rebuild(origin);
+  assert.deepEqual(await recoveryState(origin), before);
+
   log(
-    "PASS: non-root uid, readiness, 1 imported strategy, restart persistence, local model id=test-local-a",
+    "PASS: packaged backup, verification, restore and rebuilt totals, non-root uid, readiness, 1 imported strategy, restart persistence, local model id=test-local-a",
   );
 } finally {
   for (const name of containers.splice(0)) {
@@ -279,10 +338,12 @@ try {
       log(`cleanup: ${String(error)}`);
     }
   }
-  try {
-    docker(["volume", "rm", VOLUME]);
-  } catch (error) {
-    log(`cleanup: ${String(error)}`);
+  for (const volume of [VOLUME, RESTORED_VOLUME]) {
+    try {
+      docker(["volume", "rm", volume]);
+    } catch (error) {
+      log(`cleanup: ${String(error)}`);
+    }
   }
   if (imageBuilt) {
     try {

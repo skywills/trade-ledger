@@ -9,6 +9,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import Database from "better-sqlite3";
 import { extract, list } from "tar";
@@ -19,6 +20,7 @@ import {
   BACKUP_MANIFEST_VERSION,
   BACKUP_ROOTS,
   type BackupManifest,
+  isCanonicalOriginal,
   MANIFEST_FILENAME,
   SNAPSHOT_FILENAME,
 } from "./backup.js";
@@ -122,6 +124,8 @@ function parseManifest(raw: string): BackupManifest {
   } catch {
     throw invalid("The backup manifest is not valid JSON.");
   }
+  if (!parsed || typeof parsed !== "object")
+    throw invalid("Invalid backup manifest.");
   const manifest = parsed as Partial<BackupManifest>;
   if (
     manifest.format !== BACKUP_FORMAT ||
@@ -139,6 +143,8 @@ function parseManifest(raw: string): BackupManifest {
     throw invalid("The backup manifest does not record a schema version.");
   }
   if (
+    typeof manifest.createdAt !== "string" ||
+    !Number.isFinite(Date.parse(manifest.createdAt)) ||
     manifest.database === undefined ||
     !Array.isArray(manifest.files) ||
     !Array.isArray(manifest.originals) ||
@@ -219,7 +225,7 @@ function hashFile(absPath: string): string {
 function validateFiles(stagingDir: string, manifest: BackupManifest): void {
   const seen = new Set<string>();
   for (const entry of manifest.files) {
-    if (seen.has(entry.path)) continue;
+    if (seen.has(entry.path)) throw invalid(`Duplicate entry: ${entry.path}.`);
     seen.add(entry.path);
     const absPath = resolve(stagingDir, entry.path);
     if (
@@ -243,17 +249,34 @@ function validateFiles(stagingDir: string, manifest: BackupManifest): void {
   }
 }
 
-function readSnapshot(dbPath: string): { integrity: unknown; version: number } {
+function readSnapshot(dbPath: string) {
   const db = new Database(dbPath, { readonly: true, fileMustExist: true });
   try {
     const integrity = db.pragma("integrity_check", { simple: true });
     const row = db
       .prepare("SELECT MAX(version) AS version FROM schema_migrations")
       .get() as { version: number | null } | undefined;
-    return { integrity, version: row?.version ?? 0 };
+    const imports = db
+      .prepare("SELECT id, original_file_path, sha256 FROM imports")
+      .all() as Array<{
+      id: string;
+      original_file_path: string;
+      sha256: string;
+    }>;
+    const watermark = db
+      .prepare("SELECT COALESCE(MAX(sequence), 0) FROM decisions")
+      .pluck()
+      .get() as number;
+    return { integrity, version: row?.version ?? 0, imports, watermark };
   } finally {
     db.close();
   }
+}
+
+interface BackupVerification {
+  createdAt: string;
+  importCount: number;
+  decisionWatermark: number;
 }
 
 /**
@@ -261,9 +284,12 @@ function readSnapshot(dbPath: string): { integrity: unknown; version: number } {
  * database whose recorded schema version (the highest applied migration)
  * matches the manifest and is supported by this application.
  */
-function verifySnapshot(stagingDir: string, manifest: BackupManifest): void {
+function verifySnapshot(
+  stagingDir: string,
+  manifest: BackupManifest,
+): BackupVerification {
   const dbPath = join(stagingDir, SNAPSHOT_FILENAME);
-  let snapshot: { integrity: unknown; version: number };
+  let snapshot: ReturnType<typeof readSnapshot>;
   try {
     snapshot = readSnapshot(dbPath);
   } catch (error) {
@@ -286,6 +312,26 @@ function verifySnapshot(stagingDir: string, manifest: BackupManifest): void {
       `The database snapshot records schema version ${snapshot.version}, but the manifest declares ${manifest.schemaVersion}.`,
     );
   }
+  const verified = new Map(
+    manifest.files.map((file) => [file.path, file.sha256]),
+  );
+  for (const record of snapshot.imports) {
+    if (
+      !isCanonicalOriginal(record.original_file_path, record.sha256) ||
+      verified.get(record.original_file_path) !== record.sha256
+    ) {
+      throw invalid(
+        `Committed import ${record.id} has a missing or mismatched original.`,
+      );
+    }
+  }
+  if (snapshot.watermark !== manifest.decisionWatermark)
+    throw invalid("The decision watermark differs from the snapshot.");
+  return {
+    createdAt: manifest.createdAt,
+    importCount: snapshot.imports.length,
+    decisionWatermark: snapshot.watermark,
+  };
 }
 
 function moveEntries(
@@ -351,7 +397,7 @@ function swapIn(stagingDir: string, targetDir: string): void {
 async function stageArchive(
   archivePath: string,
   stagingDir: string,
-): Promise<BackupManifest> {
+): Promise<BackupVerification> {
   const entries = await readArchiveEntries(archivePath);
   const unsafe = entries.find(isUnsafeEntry);
   if (unsafe !== undefined) {
@@ -381,10 +427,30 @@ async function stageArchive(
       normalizeEntryPath(path) !== MANIFEST_FILENAME,
   });
   validateFiles(stagingDir, manifest);
-  verifySnapshot(stagingDir, manifest);
+  const result = verifySnapshot(stagingDir, manifest);
   // The manifest is archive metadata, not journal data.
   rmSync(manifestPath, { force: true });
-  return manifest;
+  return result;
+}
+
+export async function verifyBackup(
+  archivePath: string,
+): Promise<BackupVerification> {
+  const staging = mkdtempSync(join(tmpdir(), "ibkr-verify-"));
+  try {
+    return await stageArchive(archivePath, staging);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+const RESTORE_RECEIPT = ".last-restored-at";
+
+export function lastRestoredAt(dataDir: string): string | null {
+  const path = join(dataDir, RESTORE_RECEIPT);
+  if (!existsSync(path)) return null;
+  const date = readFileSync(path, "utf8").trim();
+  return Number.isFinite(Date.parse(date)) ? date : null;
 }
 
 /**
@@ -412,6 +478,8 @@ export async function restoreBackup(
     lock = acquireDataDirLock(target);
     stagingDir = mkdtempSync(join(target, STAGING_PREFIX));
     await stageArchive(archivePath, stagingDir);
+    // Publish the receipt as part of the same rollback-protected swap.
+    writeFileSync(join(stagingDir, RESTORE_RECEIPT), new Date().toISOString());
     swapIn(stagingDir, target);
   } catch (error) {
     if (error instanceof AppError) throw error;

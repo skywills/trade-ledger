@@ -9,6 +9,7 @@ import {
   pageNumber,
   TableScroll,
 } from "../components.js";
+import { QualityPanel } from "../insights/Quality.js";
 import { LifecycleListSchema } from "../lifecycles/api.js";
 import {
   ConnectionQueue,
@@ -51,7 +52,10 @@ function ReviewQueue() {
   const journal = useJson("/api/journal?pageSize=100", JournalEnvelope);
   const currentJournal =
     journal.data?.buildId === remote.data?.buildId ? journal.data : null;
-  const connections = useJson("/api/lifecycles", LifecycleListSchema);
+  const connections = useJson(
+    `/api/lifecycles?scope=review&reviewPage=${page}`,
+    LifecycleListSchema,
+  );
   const currentConnections =
     connections.data?.buildId === remote.data?.buildId
       ? connections.data
@@ -74,6 +78,7 @@ function ReviewQueue() {
   return (
     <section>
       <h2>Review</h2>
+      <QualityPanel key={remote.data?.buildId} />
       {remote.data && (
         <BuildBadge buildId={remote.data.buildId} stale={remote.data.stale} />
       )}

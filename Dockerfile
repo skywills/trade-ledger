@@ -21,7 +21,10 @@ COPY src ./src
 
 # Produces dist/src/server (compiled backend + copied migrations) and dist/web.
 RUN npm run build \
-  && npm prune --omit=dev
+  && npm prune --omit=dev \
+  && npm pkg set scripts.backup="node dist/src/server/maintenance/cli.js backup" \
+                 scripts.verify="node dist/src/server/maintenance/cli.js verify" \
+                 scripts.restore="node dist/src/server/maintenance/cli.js restore"
 
 # ---------------------------------------------------------------------------
 # Runtime stage: copy ONLY runtime artifacts, production dependencies and the

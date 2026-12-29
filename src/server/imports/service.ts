@@ -265,6 +265,19 @@ function readPreviewRecord(store: Store, previewId: Id): PreviewRecord {
       404,
     );
   }
+  // Backups retain committed originals but omit transient staging files.
+  // A duplicate (or a promotion interrupted before commit) can still resume.
+  if (
+    row.status === "staged" &&
+    !dataFileExists(store.dataDir, stagingRelativePath(row.id)) &&
+    !dataFileExists(store.dataDir, contentRelativePath(row.sha256))
+  ) {
+    throw new AppError(
+      "IMPORT_PREVIEW_EXPIRED",
+      `Import preview ${previewId} has no retained bytes; upload the file again.`,
+      410,
+    );
+  }
   return row;
 }
 

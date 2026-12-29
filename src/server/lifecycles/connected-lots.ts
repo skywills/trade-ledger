@@ -42,6 +42,9 @@ export function connectedLotOwner(
   exec: ReadonlyMap<string, Execution>,
   targets: ReadonlyMap<string, string>,
 ): string | undefined {
+  // Both evidence paths require a user-selected lifecycle. Skip the full
+  // projection scan for each stock sale when no calls have been connected.
+  if (targets.size === 0) return undefined;
   const owners = new Set<string>();
   for (const link of projection.links) {
     if (!["assignment", "exercise"].includes(link.type)) continue;

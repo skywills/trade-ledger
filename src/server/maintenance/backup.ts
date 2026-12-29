@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -8,12 +8,13 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { create, list } from "tar";
 import { AppError } from "../../shared/errors.js";
+import { contentRelativePath } from "../imports/files.js";
 import { listImports } from "../imports/service.js";
 import type { Store } from "../storage/database.js";
 import { CURRENT_SCHEMA_VERSION } from "../storage/migrations.js";
@@ -76,10 +77,15 @@ interface CapturedFile {
   readonly absPath: string;
 }
 
+interface CapturedOriginal extends CapturedFile {
+  readonly id: string;
+  readonly sha256: string;
+}
+
 interface CapturedState {
   readonly watermark: number;
   readonly schemaVersion: number;
-  readonly originals: CapturedFile[];
+  readonly originals: CapturedOriginal[];
   readonly transcripts: CapturedFile[];
   readonly profiles: BackupProfileRecord[];
 }
@@ -128,9 +134,20 @@ function appVersion(): string {
   return "0.0.0";
 }
 
-function collectOriginals(store: Store): CapturedFile[] {
-  const files: CapturedFile[] = [];
+export function isCanonicalOriginal(path: string, digest: string): boolean {
+  return /^[0-9a-f]{64}$/.test(digest) && path === contentRelativePath(digest);
+}
+
+function collectOriginals(store: Store): CapturedOriginal[] {
+  const files: CapturedOriginal[] = [];
   for (const record of listImports(store)) {
+    if (!isCanonicalOriginal(record.originalFilePath, record.sha256)) {
+      throw new AppError(
+        "BACKUP_SOURCE_INCOMPLETE",
+        `Committed import ${record.id} has an invalid original path or digest.`,
+        500,
+      );
+    }
     const absPath = join(store.dataDir, record.originalFilePath);
     if (!existsSync(absPath)) {
       throw new AppError(
@@ -139,7 +156,12 @@ function collectOriginals(store: Store): CapturedFile[] {
         500,
       );
     }
-    files.push({ relPath: record.originalFilePath, absPath });
+    files.push({
+      id: record.id,
+      sha256: record.sha256,
+      relPath: record.originalFilePath,
+      absPath,
+    });
   }
   return files;
 }
@@ -257,9 +279,17 @@ export async function createBackup(
     }
 
     const database = toEntry(stagingDir, SNAPSHOT_FILENAME);
-    const originals = captured.originals.map((file) =>
-      toEntry(stagingDir, file.relPath),
-    );
+    const originals = captured.originals.map((file) => {
+      const entry = toEntry(stagingDir, file.relPath);
+      if (entry.sha256 !== file.sha256) {
+        throw new AppError(
+          "BACKUP_SOURCE_INCOMPLETE",
+          `Committed import ${file.id} has an original that does not match its recorded SHA-256.`,
+          500,
+        );
+      }
+      return entry;
+    });
     const transcripts = captured.transcripts.map((file) =>
       toEntry(stagingDir, file.relPath),
     );
@@ -286,10 +316,17 @@ export async function createBackup(
 
     mkdirSync(dirname(outputPath), { recursive: true });
     const entries = readdirSync(stagingDir);
-    await create(
-      { file: outputPath, cwd: stagingDir, portable: true },
-      entries,
+    // Keep a previous CLI backup intact until tar finishes on the same filesystem.
+    const pending = join(
+      dirname(outputPath),
+      `.backup-${randomUUID()}.partial`,
     );
+    try {
+      await create({ file: pending, cwd: stagingDir, portable: true }, entries);
+      await rename(pending, outputPath);
+    } finally {
+      await rm(pending, { force: true });
+    }
     return manifest;
   } finally {
     await rm(stagingDir, { recursive: true, force: true });

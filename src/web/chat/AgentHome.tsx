@@ -1,14 +1,14 @@
 import { useRef, useState } from "react";
 import { ModelsResponseSchema } from "../../shared/api.js";
 import {
-  type AttachmentDto,
   SendMessageResponseSchema,
   ThreadEnvelopeSchema,
 } from "../../shared/chat-api.js";
 import { ApiError, JournalEnvelope, requestJson, useJson } from "../api.js";
 import { ErrorPanel, Loading } from "../components.js";
+import { useAgentDraft } from "../insights/AgentDraft.js";
 import { navigate } from "../navigation.js";
-import { Composer } from "./Composer.js";
+import { Composer, type DraftMessage } from "./Composer.js";
 
 const SUGGESTIONS = [
   "What is my realised P&L by month this year?",
@@ -92,14 +92,13 @@ async function createThread(cloudConfirmed: boolean): Promise<string> {
 
 async function sendFirstMessage(
   threadId: string,
-  text: string,
-  attachments: AttachmentDto[],
+  message: DraftMessage,
 ): Promise<void> {
   await requestJson(
     `/api/chat/threads/${threadId}/messages`,
     SendMessageResponseSchema,
     "POST",
-    { clientMessageId: crypto.randomUUID(), text, attachments },
+    message,
   );
 }
 
@@ -125,15 +124,15 @@ function CloudConsent({
 /** The landing page: one input, a few suggested questions, and model status. */
 export function AgentHome({ onStarted }: { onStarted: () => void }) {
   const { model, models } = useDefaultModel();
-  const [draft, setDraft] = useState({ text: "", nonce: 0 });
+  const [draft, setDraft] = useAgentDraft();
   const [cloudConfirmed, setCloudConfirmed] = useState(false);
   const cloud = model?.mode === "cloud";
   const pendingThread = useRef<string | null>(null);
-  const send = async (text: string, attachments: AttachmentDto[]) => {
+  const send = async (message: DraftMessage) => {
     try {
       pendingThread.current ??= await createThread(cloudConfirmed);
       const threadId = pendingThread.current;
-      await sendFirstMessage(threadId, text, attachments);
+      await sendFirstMessage(threadId, message);
       pendingThread.current = null;
       onStarted();
       navigate(`/chat/${threadId}`);

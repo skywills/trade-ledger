@@ -21,7 +21,10 @@ function sourceTarget(execution: Execution | undefined): string | null {
 export function StrategyDetail({ id }: { id: string }) {
   const { search } = useLocation();
   const expected = new URLSearchParams(search).get("expectedBuildId");
-  const lifecycles = useJson("/api/lifecycles", LifecycleListSchema);
+  const lifecycles = useJson(
+    `/api/lifecycles?strategyId=${encodeURIComponent(id)}`,
+    LifecycleListSchema,
+  );
   const detail = useJson(
     `/api/strategies/${encodeURIComponent(id)}${expected ? `?expectedBuildId=${encodeURIComponent(expected)}` : ""}`,
     StrategyDetailSchema,

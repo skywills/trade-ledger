@@ -257,6 +257,48 @@ function executionFromRow(row: RevisionRow, sources: SourceRow[]): Execution {
   };
 }
 
+/** Read the same active revision heads for a whole ledger or just the connection evidence. */
+export function readExecutions(
+  db: Database.Database,
+  ledgerId: Id,
+  keys?: ReadonlySet<string>,
+): Execution[] {
+  if (keys?.size === 0) return [];
+  const revisionRows = db
+    .prepare(
+      `SELECT r.*, a.broker_account_id AS broker_account
+       FROM transaction_revisions r
+       JOIN accounts a ON a.id = r.account_id
+       WHERE r.ledger_build_id = ?
+         ${keys ? "AND r.logical_transaction_key IN (SELECT value FROM json_each(?))" : ""}
+         AND r.revision_state = 'active'
+         AND r.revision_number = (
+           SELECT MAX(head.revision_number) FROM transaction_revisions head
+           WHERE head.ledger_build_id = r.ledger_build_id
+             AND head.logical_transaction_key = r.logical_transaction_key
+         )
+       ORDER BY r.logical_transaction_key`,
+    )
+    .all(
+      ledgerId,
+      ...(keys ? [JSON.stringify([...keys])] : []),
+    ) as RevisionRow[];
+  const sourcesStatement = db.prepare(
+    `SELECT i.import_id, i.row_number
+     FROM transaction_sources s
+     JOIN import_rows i ON i.id = s.import_row_id
+     WHERE s.ledger_build_id = ? AND s.revision_id = ?
+     ORDER BY i.import_id, i.row_number`,
+  );
+
+  return revisionRows.map((row) =>
+    executionFromRow(
+      row,
+      sourcesStatement.all(ledgerId, row.id) as SourceRow[],
+    ),
+  );
+}
+
 /**
  * Reconstructs the immutable snapshot of one ledger generation from the
  * retained evidence tables. Only unambiguous current revisions (the head of
@@ -278,36 +320,7 @@ export function loadLedgerSnapshot(
     );
   }
 
-  const revisionRows = db
-    .prepare(
-      `SELECT r.*, a.broker_account_id AS broker_account
-       FROM transaction_revisions r
-       JOIN accounts a ON a.id = r.account_id
-       WHERE r.ledger_build_id = ?
-         AND r.revision_state = 'active'
-         AND r.revision_number = (
-           SELECT MAX(head.revision_number) FROM transaction_revisions head
-           WHERE head.ledger_build_id = r.ledger_build_id
-             AND head.logical_transaction_key = r.logical_transaction_key
-         )
-       ORDER BY r.logical_transaction_key`,
-    )
-    .all(ledgerId) as RevisionRow[];
-  const sourcesStatement = db.prepare(
-    `SELECT i.import_id, i.row_number
-     FROM transaction_sources s
-     JOIN import_rows i ON i.id = s.import_row_id
-     WHERE s.ledger_build_id = ? AND s.revision_id = ?
-     ORDER BY i.import_id, i.row_number`,
-  );
-
-  const executions = revisionRows.map((row) =>
-    executionFromRow(
-      row,
-      sourcesStatement.all(ledgerId, row.id) as SourceRow[],
-    ),
-  );
-
+  const executions = readExecutions(db, ledgerId);
   const lotRows = db
     .prepare(
       `SELECT i.import_id, i.row_number, i.section, i.raw_fields_json, i.parse_errors_json,

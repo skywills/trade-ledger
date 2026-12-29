@@ -143,7 +143,7 @@ test.beforeAll(async ({ browser }) => {
                   campaigns: [],
                 }),
               );
-            } else if (req.url === "/api/lifecycles") {
+            } else if (req.url?.startsWith("/api/lifecycles?")) {
               res.setHeader("content-type", "application/json");
               res.end(JSON.stringify({ ...provenance, lifecycles: null }));
             } else if (req.url?.startsWith("/api/campaigns/")) {

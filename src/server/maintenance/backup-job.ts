@@ -6,6 +6,13 @@ import type { JobService } from "../jobs/service.js";
 import type { Store } from "../storage/database.js";
 import { createBackup } from "./backup.js";
 
+const activeBackups = new WeakMap<Store, Set<Promise<void>>>();
+
+export async function drainBackups(store: Store): Promise<void> {
+  const active = activeBackups.get(store);
+  while (active?.size) await Promise.allSettled(active);
+}
+
 /** Starts a backup as a background job; resolves with the job id at once. */
 export async function startBackupJob(
   store: Store,
@@ -18,7 +25,7 @@ export async function startBackupJob(
   const controller = new AbortController();
   jobs.register(jobId, controller);
   const pendingPath = join(backupsDir, `${jobId}.tar.partial`);
-  void (async () => {
+  const task = (async () => {
     try {
       await jobs.progress(jobId, "snapshotting");
       mkdirSync(backupsDir, { recursive: true });
@@ -39,5 +46,10 @@ export async function startBackupJob(
       await rm(pendingPath, { force: true }).catch(() => undefined);
     }
   })();
+  const active = activeBackups.get(store) ?? new Set<Promise<void>>();
+  activeBackups.set(store, active);
+  active.add(task);
+  const release = () => active.delete(task);
+  void task.then(release, release);
   return jobId;
 }
