@@ -19,6 +19,7 @@ import type { BuildScheduler } from "../builds/service.js";
 import type { JobService } from "../jobs/service.js";
 import type { Store } from "../storage/database.js";
 import { TurnAccumulator } from "./accumulator.js";
+import { ApprovalPreviews } from "./approval-previews.js";
 import { publicChatError } from "./errors.js";
 import { ThreadEventBus } from "./frames.js";
 import { buildInstructions } from "./instructions.js";
@@ -70,6 +71,7 @@ interface LiveThread {
   readonly hosted: HostedSession;
   readonly limits: ChatLimits;
   readonly turn: { current: TurnScope };
+  readonly previews: ApprovalPreviews;
   lastUsedAt: number;
   running: Promise<void> | null;
   accumulator: TurnAccumulator | null;
@@ -389,7 +391,10 @@ export class ChatService {
         proposalRunId: null,
         proposalCount: 0,
       };
-      live.accumulator = new TurnAccumulator(assistantMessageId);
+      const previews = live.previews;
+      live.accumulator = new TurnAccumulator(assistantMessageId, (summary) =>
+        previews.expand(summary),
+      );
       const run = runTurn({
         store: this.deps.store,
         bus: this.bus,
@@ -470,7 +475,9 @@ export class ChatService {
     const turn: { current: TurnScope } = {
       current: { turnId: "", proposalRunId: null, proposalCount: 0 },
     };
+    const previews = new ApprovalPreviews();
     const tools = createChatTools({
+      previews,
       store: this.deps.store,
       scheduler: this.deps.scheduler,
       jobs: this.deps.jobs,
@@ -511,6 +518,7 @@ export class ChatService {
         ),
       },
       turn,
+      previews,
       lastUsedAt: Date.now(),
       running: null,
       accumulator: null,

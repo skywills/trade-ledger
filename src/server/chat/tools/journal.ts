@@ -7,6 +7,8 @@ import {
   normalizeSymbol,
   underlyingSymbol,
 } from "../../../shared/symbols.js";
+import { isSuggestionIssue } from "../../analytics/quality.js";
+import { readMergedEntries } from "../../decisions/merged-metadata.js";
 import {
   decisionWatermark,
   readStrategyMetadata,
@@ -186,6 +188,11 @@ function getStrategyTool(ctx: ChatToolContext): ChatTool {
               `No strategy exists for id ${strategyId} in the active build.`,
               404,
             );
+          const mergedEntries = readMergedEntries(
+            ctx.store,
+            active.projection,
+            strategyId,
+          );
           return jsonResult({
             ...snapshotMeta(active),
             watermark: decisionWatermark(ctx.store),
@@ -200,6 +207,7 @@ function getStrategyTool(ctx: ChatToolContext): ChatTool {
               (l) => l.from === strategyId || l.to === strategyId,
             ),
             metadata: readStrategyMetadata(ctx.store, strategyId),
+            ...(mergedEntries.length > 0 ? { mergedEntries } : {}),
           });
         })(),
       ),
@@ -269,19 +277,32 @@ function listTransactionsTool(ctx: ChatToolContext): ChatTool {
 function listReviewIssuesTool(ctx: ChatToolContext): ChatTool {
   return {
     name: "list_review_issues",
-    description: `List review issues (things needing reconciliation) in the active build. ${UNTRUSTED}`,
+    description: `List review items in the active build. kind "issue" needs reconciliation. kind "suggestion" (code SPREAD_CANDIDATE) is not a data problem: it marks separately entered option legs that may be one multi-leg spread, with the legs and strategyIds in candidateMetadata. ${UNTRUSTED}`,
     inputSchema: z.toJSONSchema(ListIssues, { io: "input", target: "draft-7" }),
     approval: "never",
     run: (input) =>
       refuseInvalidInput(() => {
         const q = ListIssues.parse(input ?? {});
         const active = readToolSnapshot(ctx, q.expectedBuildId);
-        const rows = (active.projection?.issues ?? []).filter(
-          (i) =>
-            (q.severity === undefined || i.severity === q.severity) &&
-            (q.code === undefined || i.code === q.code),
+        const rows = (active.projection?.issues ?? [])
+          .filter(
+            (i) =>
+              (q.severity === undefined || i.severity === q.severity) &&
+              (q.code === undefined || i.code === q.code),
+          )
+          .map((i) => ({
+            ...i,
+            kind: isSuggestionIssue(i) ? "suggestion" : "issue",
+          }));
+        return pagedResult(
+          {
+            ...snapshotMeta(active),
+            suggestionCount: rows.filter((r) => r.kind === "suggestion").length,
+          },
+          rows,
+          q.offset,
+          q.limit,
         );
-        return pagedResult(snapshotMeta(active), rows, q.offset, q.limit);
       }),
   };
 }

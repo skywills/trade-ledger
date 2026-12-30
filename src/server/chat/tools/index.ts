@@ -3,6 +3,7 @@ import { capabilitiesTool } from "./capabilities.js";
 import { decisionHistoryTools } from "./decisions.js";
 import { exportTools } from "./exports.js";
 import { importEvidenceTools } from "./imports.js";
+import { insightTools } from "./insights.js";
 import { journalTools } from "./journal.js";
 import { lifecycleTools } from "./lifecycles.js";
 import { pnlTools } from "./pnl.js";
@@ -32,6 +33,7 @@ export function createChatTools(ctx: ChatToolContext): ChatTool[] {
     ...journalTools(ctx),
     ...statusTools(ctx),
     ...reviewTools(ctx),
+    ...insightTools(ctx),
   ];
   const writes = writeTools(ctx);
   const proposals = proposalTools(ctx);

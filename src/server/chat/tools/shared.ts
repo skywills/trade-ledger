@@ -11,6 +11,7 @@ import type { RunDraft } from "../../ai/runs.js";
 import type { BuildScheduler } from "../../builds/service.js";
 import type { JobService } from "../../jobs/service.js";
 import type { Store } from "../../storage/database.js";
+import type { ApprovalPreviews } from "../approval-previews.js";
 import { publicChatError } from "../errors.js";
 
 export const UNTRUSTED =
@@ -57,6 +58,8 @@ export interface ChatToolContext {
   readonly turn: { current: TurnScope };
   emitProposal(runId: Id, proposalId: Id): void;
   now(): Date;
+  /** Full approval texts longer than nax-agent's summary cap; absent in bare tool tests. */
+  readonly previews?: ApprovalPreviews;
 }
 
 export type ChatTool = EmbedderTool;

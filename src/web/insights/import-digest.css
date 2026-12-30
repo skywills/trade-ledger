@@ -1,0 +1,42 @@
+.import-digest {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.import-digest h3,
+.import-digest p {
+  margin: 0;
+}
+
+.import-digest dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.import-digest dt {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.import-digest dd {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.digest-list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.digest-new {
+  font-weight: 700;
+}

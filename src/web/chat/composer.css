@@ -1,0 +1,12 @@
+/* Plain-language explanation under attachment chips (e.g. quarantined rows). */
+.attachment-help {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.attachment-term {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: help;
+}
