@@ -1,0 +1,173 @@
+/* Roll chain timeline: a row of steps on wide screens, a stack on phones. */
+.roll-chain {
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.roll-chain-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.roll-chain-heading h3,
+.roll-chain p {
+  margin: 0;
+}
+
+.roll-chain-heading h3 {
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.roll-muted {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.roll-steps {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0 0 var(--space-2);
+  list-style: none;
+  overflow-x: auto;
+}
+
+.roll-step {
+  position: relative;
+  display: flex;
+  flex: 1 0 13rem;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 20rem;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Connector between steps; decorative, the list order carries the meaning. */
+.roll-step + .roll-step::before {
+  content: "";
+  position: absolute;
+  top: 1.4rem;
+  left: calc(-1 * var(--space-6));
+  width: var(--space-6);
+  border-top: 2px solid var(--border-strong);
+}
+
+.roll-step-current {
+  border-color: var(--accent);
+  border-top-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.roll-step-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.roll-step-title a {
+  display: inline-block;
+  padding: var(--space-1) 0;
+}
+
+.roll-hop {
+  display: grid;
+  gap: 2px;
+  margin-top: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--border);
+}
+
+.roll-hop-net {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-2);
+}
+
+.roll-running {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.roll-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+  margin: var(--space-3) 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.roll-facts dt {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.roll-facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.roll-facts small {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.roll-summary-table {
+  margin: var(--space-3) 0;
+  overflow-x: auto;
+}
+
+.roll-summary-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.roll-summary-table th,
+.roll-summary-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.roll-summary-table th:first-child {
+  text-align: left;
+}
+
+@media (max-width: 640px) {
+  .roll-steps {
+    flex-direction: column;
+    gap: var(--space-4);
+    overflow-x: visible;
+  }
+
+  .roll-step {
+    flex: none;
+    max-width: none;
+  }
+
+  .roll-step + .roll-step::before {
+    top: calc(-1 * var(--space-4));
+    left: var(--space-4);
+    width: 0;
+    height: var(--space-4);
+    border-top: 0;
+    border-left: 2px solid var(--border-strong);
+  }
+}
