@@ -8,6 +8,7 @@ import { decisionWatermark } from "../decisions/service.js";
 import { groupReviewIssues } from "../review/group-issues.js";
 import type { Store } from "../storage/database.js";
 import { readExecutions } from "../storage/ledger.js";
+import { SPREAD_CANDIDATE } from "../strategies/spread-suggestions.js";
 import { connectionExecutionKeys } from "./connection-executions.js";
 import { loadLifecycleProjection } from "./repository.js";
 
@@ -41,7 +42,12 @@ export function lifecycleContext(
   const campaign = "lifecycle:campaign-conflict:";
   const conservation = "lifecycle:conservation:";
   for (const issue of reviewIssues) {
-    if (issue.code === "PENDING_CALL_ATTACHMENT") continue;
+    // A spread candidate is a suggestion, never evidence against a lifecycle.
+    if (
+      issue.code === "PENDING_CALL_ATTACHMENT" ||
+      issue.code === SPREAD_CANDIDATE
+    )
+      continue;
     for (const owner of issue.reconciliation?.owners ?? [])
       if (owner.kind === "lifecycle") ids.add(owner.id);
     if (issue.key.startsWith(campaign))
@@ -171,7 +177,11 @@ export function readQueue(
       : p.issues;
     let owners = page ? visible : [];
     if (scope === "review") {
-      const all = loadReviewIssues(db, build.id);
+      // Spread suggestions are excluded from the generic /api/review listing,
+      // so drop them before paging to keep page N aligned with it.
+      const all = loadReviewIssues(db, build.id).filter(
+        (i) => i.code !== SPREAD_CANDIDATE,
+      );
       if (reviewPage) {
         // Match the default stable-key sort and grouping of /api/review.
         const groups = pageSlice(groupReviewIssues(all), {

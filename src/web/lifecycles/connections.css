@@ -224,27 +224,78 @@
   padding-block: var(--space-3);
   border-bottom: 1px solid var(--border);
 }
-.connection-selection {
+/* Two classes: `.lifecycles label` (a stacked form-field grid) must not split
+   the checkbox from its text. */
+.connection-queue label.connection-selection {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-height: 44px;
+  margin-block: 0;
+  padding: var(--space-2) var(--space-3);
+  margin-inline: calc(-1 * var(--space-3));
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
-.connection-selection input {
+.connection-queue label.connection-selection:hover {
+  background: var(--surface-2);
+}
+.connection-queue label.connection-selection:has(input:disabled) {
+  cursor: default;
+  background: none;
+}
+.connection-queue .connection-selection input {
   width: 20px;
   height: 20px;
+  min-height: 0;
+  margin: 0;
   flex-shrink: 0;
 }
-.connection-selection span {
-  display: grid;
-  gap: var(--space-2);
+.connection-selection-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
 }
 .connection-selection time,
 .connection-batch-items time,
 .connection-batch-items li > span {
   color: var(--text-muted);
   font-size: var(--text-sm);
+}
+.connection-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  list-style: none;
+  padding: 0;
+  margin-block: var(--space-3);
+}
+.connection-queue .connection-summary li {
+  margin: 0;
+}
+.connection-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  border-radius: var(--radius-pill);
+}
+.connection-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.connection-chip .connection-count {
+  padding-block: 0;
+}
+.connection-queue > .connection-card-actions button {
+  min-height: 44px;
+}
+.connection-dialog-body section > h3 {
+  margin-block: var(--space-4) 0;
+  font-size: var(--text-base);
 }
 .connection-underlying button {
   min-height: 44px;

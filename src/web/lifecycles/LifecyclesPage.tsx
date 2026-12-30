@@ -11,11 +11,22 @@ import {
 import { Link, navigate, useQuery } from "../navigation.js";
 import { LifecycleListSchema } from "./api.js";
 import { BuildAction } from "./BuildAction.js";
-import { ConnectionQueue, useConnectionSelection } from "./ConnectionQueue.js";
+import {
+  ConnectionQueue,
+  useConnectionQueueView,
+  useConnectionSelection,
+} from "./ConnectionQueue.js";
+import {
+  CONNECTIONS_ANCHOR,
+  pendingConnectionCount,
+  plural,
+} from "./connection-queue.js";
 import { LifecycleIssues } from "./LifecycleIssues.js";
 import "./lifecycles.css";
+import { enumLabel } from "../labels.js";
 export function LifecyclesPage() {
   const selection = useConnectionSelection();
+  const queueView = useConnectionQueueView();
   const query = useQuery();
   const page = pageNumber(query.get("page"));
   const issuePage = pageNumber(query.get("issuePage"));
@@ -40,6 +51,15 @@ export function LifecyclesPage() {
     );
   const data = remote.data;
   const projection = data.lifecycles;
+  const pending = pendingConnectionCount(data);
+  const queue = (
+    <ConnectionQueue
+      selection={selection}
+      view={queueView}
+      data={data}
+      onChanged={refresh}
+    />
+  );
   return (
     <section className="lifecycles">
       <h2>Trade lifecycles</h2>
@@ -58,7 +78,20 @@ export function LifecyclesPage() {
           <BuildAction onBuilt={refresh} />
         </div>
       )}
-      <ConnectionQueue selection={selection} data={data} onChanged={refresh} />
+      {pending > 0 && (
+        <p>
+          <a
+            href={`#${CONNECTIONS_ANCHOR}`}
+            onClick={() =>
+              queueView[1]((previous) => ({ ...previous, open: true }))
+            }
+          >
+            {plural(pending, "trade connection")}{" "}
+            {pending === 1 ? "needs" : "need"} review
+          </a>{" "}
+          · listed below the lifecycle table.
+        </p>
+      )}
       {projection && (
         <>
           <TableScroll label="Trade lifecycles">
@@ -85,7 +118,7 @@ export function LifecyclesPage() {
                       </Link>
                     </td>
                     <td>{l.account}</td>
-                    <td>{l.stage.replaceAll("_", " ")}</td>
+                    <td>{enumLabel(l.stage)}</td>
                     <td>{l.positions.length ? "Open" : "Closed"}</td>
                     <td>
                       {l.reasons.includes("PENDING_CALL_ATTACHMENT")
@@ -103,9 +136,7 @@ export function LifecyclesPage() {
           </TableScroll>
           {data.total !== undefined && (
             <>
-              <p>
-                {data.total} {data.total === 1 ? "lifecycle" : "lifecycles"}
-              </p>
+              <p>{plural(data.total, "lifecycle")}</p>
               <PageLinks
                 page={page}
                 pageSize={data.pageSize ?? 25}
@@ -122,6 +153,7 @@ export function LifecyclesPage() {
               begin.
             </p>
           )}
+          {queue}
           <h3>Wheel campaigns</h3>
           <p>
             Campaigns group independent cycles; they do not add trades to
@@ -135,12 +167,12 @@ export function LifecyclesPage() {
                 >
                   {c.name}
                 </Link>{" "}
-                · {c.lifecycleIds.length} cycles
+                · {plural(c.lifecycleIds.length, "cycle")}
               </li>
             ))}
           </ul>
           {data.issueTotal !== undefined && data.issueTotal > 25 && (
-            <p>{data.issueTotal} lifecycle issues</p>
+            <p>{plural(data.issueTotal, "lifecycle issue")}</p>
           )}
           <LifecycleIssues
             projection={projection}

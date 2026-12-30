@@ -1,3 +1,23 @@
+/* ---------- Breakpoints ----------
+ * CSS custom properties cannot be used inside @media, so the canonical set is
+ * documented here in custom-media form. Use these values only; do not add a
+ * new width without adding it to this list.
+ *
+ *   @custom-media --bp-phone   (max-width: 480px);  compact phones: tighter tabs
+ *   @custom-media --bp-compact (max-width: 640px);  stacked tables and cards.
+ *       Mirrored in JS: matchMedia("(max-width: 640px)") in TransactionsPage
+ *       and DashboardPage. Change both together.
+ *   @custom-media --bp-narrow  (max-width: 768px);  single-column layout,
+ *       44px touch targets, 16px inputs. Mirrored in JS: NARROW in ChatPage.
+ *
+ * The shell navigation collapses on its own container, not the viewport:
+ *   @container (max-width: 66rem)  nav becomes the Menu toggle
+ *   @container (max-width: 15rem)  single-column menu
+ *
+ * History: the shell and form-control rules used 720px; they were folded into
+ * --bp-narrow (768px) so one tablet-portrait width switches everything.
+ */
+
 /* ---------- Design tokens ---------- */
 :root {
   color-scheme: light dark;
@@ -30,7 +50,9 @@
   --surface-2: #f1f5f9;
   --surface-hover: #eef2ff;
   --border: #d5dbe6;
-  --border-strong: #94a3b8;
+  /* Control outlines: 3.50:1 on --surface, 3.13:1 or better on every other
+     light background (WCAG 1.4.11 asks for 3:1). */
+  --border-strong: #7c8aa0;
   --text: #0f172a;
   --text-muted: #475569;
   --accent: #4338ca;
@@ -55,7 +77,8 @@
     --surface-2: #1b243d;
     --surface-hover: #222d4d;
     --border: #2b3656;
-    --border-strong: #5b6a92;
+    /* 4.29:1 on --surface, 3.40:1 or better on every other dark background. */
+    --border-strong: #6f7fa8;
     --text: #e6eaf4;
     --text-muted: #a3afc9;
     --accent: #a5b4fc;
@@ -221,7 +244,8 @@ main:focus {
   margin: 0 auto;
 }
 
-@media (max-width: 720px) {
+/* --bp-narrow */
+@media (max-width: 768px) {
   .app-header {
     flex-direction: column;
     align-items: stretch;
@@ -370,14 +394,53 @@ legend {
   color: var(--text-muted);
 }
 
-.build-badge {
-  display: inline-block;
+/* Exact source amount under a display-rounded one. */
+.money-exact {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.8em;
+}
+
+/* Build ids are reference metadata, not a headline: small and unboxed. */
+.build-badge,
+.build-meta {
+  display: block;
   margin: 0 0 var(--space-3);
-  padding: var(--space-1) var(--space-3);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+}
+
+.build-meta {
+  color: var(--text-muted);
+}
+
+/* Plain-language explanation under a control or a precise term. */
+.field-help {
+  margin-top: var(--space-1);
   font-size: var(--text-sm);
+}
+
+ul.field-help {
+  padding-left: var(--space-6);
+}
+
+/* Render-error fallback (ErrorBoundary). */
+.error-fallback h2 {
+  color: inherit;
+}
+
+.error-detail {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
 }
 
 [data-testid="build-stale"] {
@@ -559,6 +622,47 @@ textarea {
 
 input[type="file"] {
   max-width: 100%;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* The native "Choose files" button, matched to the app's default button. */
+input[type="file"]::file-selector-button {
+  min-height: 40px;
+  margin-right: var(--space-3);
+  padding: 0 var(--space-4);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--ease),
+    border-color var(--ease);
+}
+
+input[type="file"]:hover:not(:disabled)::file-selector-button {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+}
+
+input[type="file"]:active:not(:disabled)::file-selector-button {
+  background: var(--accent-soft);
+}
+
+input[type="file"]:disabled::file-selector-button {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Focus lands on the input itself; keep the ring clear of the button edge. */
+input[type="file"]:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
 }
 
 input[type="checkbox"],
@@ -585,8 +689,10 @@ label {
   margin: var(--space-1) 0;
 }
 
-@media (max-width: 720px) {
+/* --bp-narrow */
+@media (max-width: 768px) {
   button,
+  input[type="file"]::file-selector-button,
   input:not([type="checkbox"], [type="radio"], [type="file"]),
   select {
     min-height: 44px;
@@ -622,6 +728,7 @@ label {
   border-bottom-color: var(--accent);
 }
 
+/* --bp-phone */
 @media (max-width: 480px) {
   [role="tab"] {
     padding-inline: var(--space-2);
@@ -1563,6 +1670,7 @@ button.chip-remove {
   background: linear-gradient(to bottom, transparent, var(--bg) 30%);
 }
 
+/* --bp-narrow */
 @media (max-width: 768px) {
   .chat-page {
     grid-template-columns: minmax(0, 1fr);
@@ -1749,6 +1857,7 @@ button.chip-remove {
 table[aria-label="Trade lifecycles"] th {
   white-space: nowrap;
 }
+/* --bp-compact */
 @media (max-width: 640px) {
   .compact-transactions {
     display: block;

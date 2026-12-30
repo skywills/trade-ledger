@@ -317,11 +317,11 @@ test("mixed-expiry strategies show Mixed and actual dates in detail", async ({
 
 test("notes and stop loss survive a full rebuild", async ({ page }) => {
   await page.goto("/review");
-  await page.getByLabel("Decision kind").selectOption("notes");
+  await page.getByLabel("What do you want to do?").selectOption("notes");
   await page.getByLabel("Notes").fill("first note");
-  await page.getByRole("button", { name: "Record decision" }).click();
+  await page.getByRole("button", { name: "Save note" }).click();
   const first = await page.getByTestId("decision-result").textContent();
-  const firstSequence = Number(/Sequence (\d+)/.exec(first ?? "")?.[1]);
+  const firstSequence = Number(/decision #(\d+)/.exec(first ?? "")?.[1]);
   await expect(page.getByTestId("revision-history")).toContainText(
     "first note",
   );
@@ -330,11 +330,11 @@ test("notes and stop loss survive a full rebuild", async ({ page }) => {
     "first note",
   );
 
-  await page.getByLabel("Decision kind").selectOption("stop_loss");
+  await page.getByLabel("What do you want to do?").selectOption("stop_loss");
   await page.getByLabel("Stop loss price").fill("1.25");
-  await page.getByRole("button", { name: "Record decision" }).click();
+  await page.getByRole("button", { name: "Save stop price" }).click();
   const second = await page.getByTestId("decision-result").textContent();
-  const secondSequence = Number(/Sequence (\d+)/.exec(second ?? "")?.[1]);
+  const secondSequence = Number(/decision #(\d+)/.exec(second ?? "")?.[1]);
   expect(secondSequence).toBeGreaterThan(firstSequence);
 
   await page.getByRole("link", { name: "Maintenance" }).click();
@@ -344,11 +344,11 @@ test("notes and stop loss survive a full rebuild", async ({ page }) => {
   });
 
   await page.getByRole("link", { name: "Review" }).click();
-  await page.getByLabel("Decision kind").selectOption("notes");
+  await page.getByLabel("What do you want to do?").selectOption("notes");
   await page.getByLabel("Notes").fill("after rebuild");
-  await page.getByRole("button", { name: "Record decision" }).click();
+  await page.getByRole("button", { name: "Save note" }).click();
   const third = await page.getByTestId("decision-result").textContent();
-  const thirdSequence = Number(/Sequence (\d+)/.exec(third ?? "")?.[1]);
+  const thirdSequence = Number(/decision #(\d+)/.exec(third ?? "")?.[1]);
   // Decisions were retained across the rebuild, so the water mark kept rising.
   expect(thirdSequence).toBeGreaterThan(secondSequence);
 });
@@ -357,22 +357,22 @@ test("financially consequential decisions preview before confirmation", async ({
   page,
 }) => {
   await page.goto("/review");
-  await page.getByLabel("Decision kind").selectOption("import_exclusion");
+  await page.getByLabel("What do you want to do?").selectOption("import_exclusion");
   await page.getByLabel("Import").selectOption({ label: "spread.csv" });
-  await page.getByRole("button", { name: "Preview decision" }).click();
+  await page.getByRole("button", { name: "Preview change" }).click();
   const preview = page.getByTestId("decision-preview");
   await expect(preview).toBeVisible();
   await expect(preview).toContainText("spread.csv");
-  await page.getByRole("button", { name: "Confirm decision" }).click();
-  await expect(page.getByTestId("decision-result")).toContainText("Sequence");
+  await page.getByRole("button", { name: "Confirm change" }).click();
+  await expect(page.getByTestId("decision-result")).toContainText("Saved");
 });
 
 test("a stale write is rejected and can be refreshed", async ({ page }) => {
   await page.goto("/review");
-  await page.getByLabel("Decision kind").selectOption("notes");
+  await page.getByLabel("What do you want to do?").selectOption("notes");
   await page.getByLabel("Notes").fill("prime the watermark");
-  await page.getByRole("button", { name: "Record decision" }).click();
-  await expect(page.getByTestId("decision-result")).toContainText("Sequence");
+  await page.getByRole("button", { name: "Save note" }).click();
+  await expect(page.getByTestId("decision-result")).toContainText("Saved");
 
   // A concurrent append moves the server watermark out from under the editor.
   const strategyId = await page.evaluate(async () => {
@@ -399,11 +399,11 @@ test("a stale write is rejected and can be refreshed", async ({ page }) => {
   }, strategyId);
 
   await page.getByLabel("Notes").fill("stale attempt");
-  await page.getByRole("button", { name: "Record decision" }).click();
+  await page.getByRole("button", { name: "Save note" }).click();
   await expect(page.getByRole("alert")).toContainText("Inputs changed");
 
-  await page.getByRole("button", { name: "Record decision" }).click();
-  await expect(page.getByTestId("decision-result")).toContainText("Sequence");
+  await page.getByRole("button", { name: "Save note" }).click();
+  await expect(page.getByTestId("decision-result")).toContainText("Saved");
 });
 
 test("the journal reports a stale build after inputs change", async ({
@@ -477,9 +477,9 @@ test("decision validation failure shows a focused error summary", async ({
   page,
 }) => {
   await page.goto("/review");
-  await page.getByLabel("Decision kind").selectOption("notes");
+  await page.getByLabel("What do you want to do?").selectOption("notes");
   await page.getByLabel("Notes").fill("");
-  await page.getByRole("button", { name: "Record decision" }).click();
+  await page.getByRole("button", { name: "Save note" }).click();
   const summary = page.getByTestId("error-summary");
   await expect(summary).toBeVisible();
   await expect(summary).toBeFocused();
@@ -762,6 +762,20 @@ test("searches and ranks the full journal and restores a filtered page on Back",
   );
   await page.goBack();
   await page.goBack();
+  // The phone layout is a card list with a "Sort by" menu; the column
+  // headers and table rows below belong to the wide layout.
+  await expect(
+    page.getByRole("list", { name: "Journal", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "Journal", exact: true }),
+  ).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByLabel("Currency", { exact: true }).selectOption("GBP");
   await page.getByLabel("Status", { exact: true }).selectOption("closed");
   await expect(page.getByRole("status")).toContainText("1 matching strategy");
@@ -791,7 +805,8 @@ test("searches and ranks the full journal and restores a filtered page on Back",
 test("preserves fill precision in the ledger and the matching analysis drilldown", async ({
   page,
 }) => {
-  await page.goto("/transactions?page=2");
+  // Oldest first, as the ledger was ordered when this page was chosen.
+  await page.goto("/transactions?sort=date&order=asc&page=2");
   const ledger = page.getByRole("table", { name: "Transactions", exact: true });
   const fill = ledger
     .getByRole("row")
@@ -808,5 +823,185 @@ test("preserves fill precision in the ledger and the matching analysis drilldown
   const details = page.getByRole("table", { name: "Transaction details" });
   await expect(
     details.getByRole("cell", { name: "10.123456789", exact: true }),
+  ).toBeVisible();
+});
+
+test("the transactions ledger opens newest first and keeps search, filters and sort in the URL", async ({
+  page,
+}) => {
+  await page.goto("/transactions");
+  const table = page.getByRole("table", { name: "Transactions", exact: true });
+  const count = page.getByTestId("transactions-count");
+  await expect(
+    table.getByRole("columnheader", { name: /Date/ }),
+  ).toHaveAttribute("aria-sort", "descending");
+  await expect(
+    table.getByRole("columnheader", { name: /Commission/ }),
+  ).toBeVisible();
+  await expect(count).toHaveText(/^[\d,]+ transactions$/);
+
+  await page.getByLabel("Search transactions").fill("GLOBALNEEDLE");
+  await expect(count).toHaveText("2 matching transactions");
+  await page.getByLabel("Side", { exact: true }).selectOption("sell");
+  await expect(count).toHaveText("1 matching transaction");
+  await expect(page).toHaveURL(/q=GLOBALNEEDLE/);
+  await expect(page).toHaveURL(/side=sell/);
+
+  await page.reload();
+  await expect(page.getByLabel("Search transactions")).toHaveValue(
+    "GLOBALNEEDLE",
+  );
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  const quantity = table.getByRole("columnheader", { name: /Quantity/ });
+  await quantity.getByRole("button").click();
+  await expect(quantity).toHaveAttribute("aria-sort", "descending");
+  await expect(page).toHaveURL(/sort=quantity&order=desc/);
+  await page.getByRole("link", { name: "Next", exact: true }).click();
+  await expect(page).toHaveURL(/sort=quantity&order=desc&page=2/);
+});
+
+test("the journal opens newest first and filters by underlying and type from the URL", async ({
+  page,
+}) => {
+  await page.goto("/journal");
+  const count = page.locator(".toolbar-count");
+  await expect(
+    page.getByRole("columnheader", { name: /Open date/ }),
+  ).toHaveAttribute("aria-sort", "descending");
+  await page
+    .getByLabel("Underlying", { exact: true })
+    .selectOption("GLOBALNEEDLE");
+  await expect(count).toHaveText("1 matching strategy");
+  await expect(page).toHaveURL(/underlying=GLOBALNEEDLE/);
+  await page.reload();
+  await expect(page.getByLabel("Underlying", { exact: true })).toHaveValue(
+    "GLOBALNEEDLE",
+  );
+  await expect(count).toHaveText("1 matching strategy");
+  const type = await page
+    .getByRole("table", { name: "Journal", exact: true })
+    .locator('tbody [data-column="type"]')
+    .innerText();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page
+    .getByLabel("Strategy type", { exact: true })
+    .selectOption({ label: type });
+  await expect(count).toHaveText(/matching strateg/);
+  await expect(page).toHaveURL(/type=/);
+});
+
+test("a trader adds a note on the strategy page and keeps the text when saving fails", async ({
+  page,
+}) => {
+  await page.goto("/journal?q=GLOBALNEEDLE");
+  await page.getByRole("link", { name: /GLOBALNEEDLE/ }).click();
+  const form = page.getByTestId("strategy-note-form");
+  const note = form.getByLabel("Note", { exact: true });
+  // No kind picker and no identifiers: the form is already about this trade.
+  await expect(page.getByLabel("What do you want to do?")).toHaveCount(0);
+  await note.fill("Held through earnings");
+
+  await page.route(
+    "**/api/decisions",
+    (route) =>
+      route.fulfill({
+        status: 500,
+        json: { code: "INTERNAL_ERROR", message: "disk full" },
+      }),
+    { times: 1 },
+  );
+  await form.getByRole("button", { name: "Add note" }).click();
+  await expect(form.getByRole("alert")).toContainText("disk full");
+  await expect(note).toHaveValue("Held through earnings");
+
+  await form.getByRole("button", { name: "Add note" }).click();
+  await expect(page.getByTestId("note-saved")).toBeVisible();
+  await expect(page.getByTestId("strategy-notes")).toHaveText(
+    "Held through earnings",
+  );
+
+  await page.getByText("Advanced corrections", { exact: true }).click();
+  await expect(page.getByLabel("What do you want to do?")).toHaveValue(
+    "group_explicit",
+  );
+  await expect(page.getByRole("option", { name: "Add a note" })).toHaveCount(
+    0,
+  );
+});
+
+test("a trader tags a trade, sees the tags on its journal row and filters by one", async ({
+  page,
+}) => {
+  await page.goto("/journal?q=GLOBALNEEDLE");
+  await page.getByRole("link", { name: /GLOBALNEEDLE/ }).click();
+  const form = page.getByTestId("strategy-tags-form");
+  const setup = form.getByLabel("Setup", { exact: true });
+  await setup.fill("Breakout");
+  const mistakes = form.getByLabel("Mistake categories", { exact: true });
+  await mistakes.fill("FOMO");
+  await mistakes.press("Enter");
+  await expect(form.getByRole("button", { name: "Remove fomo" })).toBeVisible();
+  // A comma ends a tag, so a typed list becomes chips.
+  await form.getByLabel("Tags", { exact: true }).fill("Earnings, swing,");
+  await expect(
+    form.getByRole("button", { name: "Remove earnings" }),
+  ).toBeVisible();
+  await expect(form.getByRole("button", { name: "Remove swing" })).toBeVisible();
+
+  await page.route(
+    "**/api/decisions",
+    (route) =>
+      route.fulfill({
+        status: 500,
+        json: { code: "INTERNAL_ERROR", message: "disk full" },
+      }),
+    { times: 1 },
+  );
+  await form.getByRole("button", { name: "Save tags" }).click();
+  await expect(form.getByRole("alert")).toContainText("disk full");
+  await expect(setup).toHaveValue("Breakout");
+  await expect(form.getByRole("button", { name: "Remove fomo" })).toBeVisible();
+
+  await form.getByRole("button", { name: "Save tags" }).click();
+  await expect(page.getByTestId("tags-saved")).toBeVisible();
+  await expect(page.getByTestId("tags-rebuild-note")).toContainText(
+    "after the next rebuild",
+  );
+  await expect(
+    page
+      .getByTestId("tags-rebuild-note")
+      .getByRole("button", { name: "Rebuild journal" }),
+  ).toBeVisible();
+
+  // The labels are stored lower-cased and shown on the journal row.
+  await page.goto("/journal?q=GLOBALNEEDLE");
+  const chips = page
+    .getByRole("table", { name: "Journal", exact: true })
+    .getByTestId("journal-tags");
+  await expect(chips).toContainText("breakout");
+  await expect(chips).toContainText("fomo");
+  await expect(chips).toContainText("earnings");
+
+  await page.goto("/journal");
+  await page.getByLabel("Tag", { exact: true }).selectOption("earnings");
+  await expect(page).toHaveURL(/tag=earnings/);
+  await expect(page.locator(".toolbar-count")).toHaveText(
+    "1 matching strategy",
+  );
+  await expect(
+    page.getByRole("link", { name: /GLOBALNEEDLE/ }),
+  ).toBeVisible();
+
+  // The editor reopens with what was saved.
+  await page.getByRole("link", { name: /GLOBALNEEDLE/ }).click();
+  await expect(
+    page.getByTestId("strategy-tags-form").getByLabel("Setup", { exact: true }),
+  ).toHaveValue("breakout");
+  await expect(
+    page
+      .getByTestId("strategy-tags-form")
+      .getByRole("button", { name: "Remove swing" }),
   ).toBeVisible();
 });

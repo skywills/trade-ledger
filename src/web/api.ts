@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { listEnvelopeSchema, RunSummarySchema } from "../shared/api.js";
+import { TradeTagsSchema } from "../shared/trade-tags.js";
 
 /**
  * Browser API client. Every monetary value crosses the wire as a string; the
@@ -195,6 +196,14 @@ export const StrategyMetadataSchema = z.object({
   stopLoss: z.string().nullable(),
 });
 
+const MergedEntrySchema = z.object({
+  strategyId: z.string(),
+  notes: z.string().nullable(),
+  stopLoss: z.string().nullable(),
+  tags: TradeTagsSchema,
+});
+export type MergedEntryView = z.infer<typeof MergedEntrySchema>;
+
 export const StrategyDetailSchema = z.object({
   strategy: StrategySchema,
   allocations: z.array(AllocationSchema),
@@ -203,6 +212,7 @@ export const StrategyDetailSchema = z.object({
   ambiguousLotCount: z.number().int().nonnegative(),
   links: z.array(StrategyLinkSchema),
   metadata: StrategyMetadataSchema,
+  mergedEntries: z.array(MergedEntrySchema).optional(),
   buildId: z.string().nullable(),
   stale: z.boolean(),
 });

@@ -72,6 +72,9 @@ function reviewTrends(
     "campaignId",
     "strategyType",
     "assetClass",
+    "tag",
+    "setup",
+    "mistake",
   ] as const;
   for (const json of store.db
     .prepare("SELECT review_json FROM report_reviews ORDER BY rowid")

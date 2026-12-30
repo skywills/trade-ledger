@@ -79,6 +79,7 @@ it("compares retained ledgers without switching active build or mixing accounts"
     before: res.json().before,
     after: res.json().after,
     changedExecutions: 1,
+    breakdown: { added: 1, removed: 0, revised: 0, allocation: 0, evidence: 0 },
   });
   expect(res.statusCode).toBe(200);
   expect(res.json()).toMatchObject({
@@ -98,6 +99,36 @@ it("compares retained ledgers without switching active build or mixing accounts"
   expect((await app.inject("/api/insights/compare/missing")).statusCode).toBe(
     404,
   );
+});
+it("counts earlier fills re-grouped by a later import separately from the new fills", async () => {
+  const close = {
+    ...row("A", "close", "-1", "2"),
+    "Notes/Codes": "C",
+    NetCash: "12",
+    DateTime: "2026-09-04 10:00:00",
+    TradeDate: "2026-09-04",
+  };
+  await add([close]);
+  const before = await build();
+  await add([row("A", "open", "1", "0")]);
+  await build();
+  const full = (await app.inject(`/api/insights/compare/${before}`)).json();
+  const summary = (
+    await app.inject(`/api/insights/compare/${before}/summary`)
+  ).json();
+  // One execution was imported, yet two changed: the earlier close now
+  // belongs to the lifecycle anchored on the newly imported opening.
+  expect(summary.changedExecutions).toBe(2);
+  expect(summary.breakdown).toEqual({
+    added: 1,
+    removed: 0,
+    revised: 0,
+    allocation: 1,
+    evidence: 0,
+  });
+  expect(
+    full.changes.map((change: { kind: string }) => change.kind).sort(),
+  ).toEqual(["added", "allocation"]);
 });
 it("keeps duplicate imports and decision-only rebuilds distinct from changed fills", async () => {
   const rows = [row("A", "one", "1", "0")];
@@ -254,9 +285,9 @@ it("upgrades a populated v9 journal and its backup, retaining its active build a
     0,
   );
   const id = await build();
-  // Migration 10 only adds report_reviews. Reconstruct the prior schema in this disposable fixture.
+  // Migration 10 only adds report_reviews and 11 only the Flex fetch tables. Reconstruct the prior schema in this disposable fixture.
   t.store.db.exec(
-    "DROP TABLE report_reviews; DELETE FROM schema_migrations WHERE version=10",
+    "DROP TABLE flex_fetch_runs; DROP TABLE flex_settings; DROP TABLE report_reviews; DELETE FROM schema_migrations WHERE version>=10",
   );
   const archive = join(t.dataDir, "legacy.tar");
   expect((await createBackup(t.store, archive)).schemaVersion).toBe(9);

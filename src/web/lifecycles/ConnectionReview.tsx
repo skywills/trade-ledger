@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import type { ConnectionContext } from "./ConnectionDialog.js";
+import { plural } from "./connection-queue.js";
 import { lifecycleLabel } from "./connections.js";
 import "./connections.css";
 
@@ -20,6 +21,11 @@ export function ConnectionReview({
 }) {
   const [mode, setMode] = useState<"connect" | "separate" | null>(null);
   const { group, lifecycles } = context;
+  const openingFills = new Set(
+    group.members
+      .filter((m) => m.allocation.role === "open")
+      .map((m) => m.allocation.executionKey),
+  ).size;
   return (
     <section
       className="connection-card"
@@ -28,14 +34,14 @@ export function ConnectionReview({
       <div className="connection-card-heading">
         <span className="connection-eyebrow">CONNECTION NEEDS REVIEW</span>
         <span className="connection-count">
-          {group.affectedIds.length} lifecycles
+          {plural(group.affectedIds.length, "lifecycle")}
         </span>
       </div>
       <h3>Review {group.underlying} covered-call connection</h3>
       <p>
-        You sold <strong>{group.contracts} calls</strong> that may belong with
-        your {group.underlying} shares. Should they share one trade history and
-        result?
+        You sold <strong>{plural(group.contracts, "call")}</strong> that may
+        belong with your {group.underlying} shares. Should they share one trade
+        history and result?
       </p>
       <p className="muted">
         {group.instrument.symbol} · {group.currency}
@@ -78,14 +84,8 @@ export function ConnectionReview({
       <details>
         <summary>View supporting trades</summary>
         <p>
-          {
-            new Set(
-              group.members
-                .filter((m) => m.allocation.role === "open")
-                .map((m) => m.allocation.executionKey),
-            ).size
-          }{" "}
-          opening fills · {group.shares ?? "Unknown"} shares required
+          {plural(openingFills, "opening fill")} ·{" "}
+          {plural(group.shares ?? "Unknown", "share")} required
         </p>
         <ul>
           {group.candidateIds.map((id) => (

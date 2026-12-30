@@ -42,6 +42,14 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
     version: 10,
     url: new URL("./migrations/010_report_reviews.sql", import.meta.url),
   },
+  {
+    version: 11,
+    url: new URL("./migrations/011_flex_fetch.sql", import.meta.url),
+  },
+  {
+    version: 12,
+    url: new URL("./migrations/012_cash_entries.sql", import.meta.url),
+  },
 ];
 
 export const CURRENT_SCHEMA_VERSION =

@@ -8,6 +8,7 @@ import { formatMoney } from "../../shared/money.js";
 import { useJobSignal, useJson } from "../api.js";
 import { BuildBadge, ErrorPanel, Loading, TableScroll } from "../components.js";
 import { AgentDraft } from "../insights/AgentDraft.js";
+import { LifecycleRollChains } from "../journal/RollChain.js";
 import { Link, navigate, useLocation } from "../navigation.js";
 import {
   LifecycleDetailSchema,
@@ -26,6 +27,7 @@ import {
 import { MembershipEditor, SourcePartitionEditor } from "./MembershipEditor.js";
 import { ValuationEditor } from "./ValuationEditor.js";
 import "./lifecycles.css";
+import { enumLabel } from "../labels.js";
 
 function sourceCash(
   members: LifecycleMember[],
@@ -238,9 +240,9 @@ export function LifecycleDetail({ id }: { id: string }) {
             <dt>Account</dt>
             <dd>{l.account}</dd>
             <dt>Origin strategy</dt>
-            <dd>{l.originStrategyType}</dd>
+            <dd>{enumLabel(l.originStrategyType)}</dd>
             <dt>Stage</dt>
-            <dd>{l.stage.replaceAll("_", " ")}</dd>
+            <dd>{enumLabel(l.stage)}</dd>
             <dt>Position</dt>
             <dd>{l.positions.length ? "Open" : "Closed"}</dd>
             <dt>Review</dt>
@@ -315,16 +317,19 @@ export function LifecycleDetail({ id }: { id: string }) {
                 <dt>Price snapshot</dt>
                 <dd>
                   {d.valuation?.asOf ?? "No complete dated prices"}
-                  {d.valuation?.source ? ` · ${d.valuation.source}` : ""}
+                  {d.valuation?.source
+                    ? ` · ${enumLabel(d.valuation.source)}`
+                    : ""}
                 </dd>
               </>
             )}
           </dl>
           {d.valuation?.reasons.map((reason) => (
-            <p key={reason}>{reason.replaceAll("_", " ")}</p>
+            <p key={reason}>{enumLabel(reason)}</p>
           ))}
         </section>
       </div>
+      <LifecycleRollChains lifecycleId={id} expectedBuildId={expected} />
       <AgentDraft
         question="Explain the lifecycle P&L from the allocated cash and broker amounts. Identify estimates, missing values and relevant import rows."
         context={{ buildId: d.buildId, lifecycle: l, members: d.members }}
@@ -359,8 +364,8 @@ export function LifecycleDetail({ id }: { id: string }) {
                 >
                   <td>{e?.date ?? "Unknown"}</td>
                   <td>{e?.instrument.symbol ?? m.allocation.executionKey}</td>
-                  <td>{e?.event.replaceAll("_", " ") ?? "Unknown"}</td>
-                  <td>{m.allocation.role}</td>
+                  <td>{e ? enumLabel(e.event) : "Unknown"}</td>
+                  <td>{enumLabel(m.allocation.role)}</td>
                   <td>{m.quantity}</td>
                   <td>{formatMoney(m.netCash, l.currency)}</td>
                   <td>{formatMoney(m.brokerPnl, l.currency)}</td>

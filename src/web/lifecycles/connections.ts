@@ -9,6 +9,7 @@ import type {
   LifecycleMember,
 } from "../../shared/lifecycles.js";
 import type { Execution } from "../api.js";
+import { enumLabel } from "../labels.js";
 
 /** Stable topological order: unknown comparisons must not hide known ones. */
 export function connectionTimeline(
@@ -241,7 +242,7 @@ export function reviewLabel(reasons: string[]): string {
             ? "Settlement cash has no currency. Include Currency in the Statement of Funds export; no cash was applied."
             : reason === "IBKR_TAX_LOT_DIFFERS"
               ? "Shares follow your covered-call pairing; IBKR's FIFO tax lots split this P&L differently"
-              : reason.replaceAll("_", " ").toLowerCase(),
+              : enumLabel(reason),
     )
     .join(" · ");
 }

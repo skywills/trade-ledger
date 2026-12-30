@@ -137,8 +137,8 @@ describe("formatMoney", () => {
     expect(UNAVAILABLE).toBe("Unavailable");
   });
 
-  it("renders only the number without symbol or grouping", () => {
-    expect(formatMoney("1234567.891", "USD")).toBe("1234567.89");
+  it("renders the grouped number without a currency symbol", () => {
+    expect(formatMoney("1234567.891", "USD")).toBe("1,234,567.89");
   });
 
   it("rounds half away from zero on ties", () => {
@@ -157,7 +157,7 @@ describe("formatMoney", () => {
   it("derives fraction digits from currency metadata", () => {
     expect(currencyFractionDigits("USD")).toBe(2);
     expect(currencyFractionDigits("JPY")).toBe(0);
-    expect(formatMoney("1234.5", "JPY")).toBe("1235");
+    expect(formatMoney("1234.5", "JPY")).toBe("1,235");
   });
 
   it("reconciles within one display minor unit", () => {

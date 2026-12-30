@@ -5,6 +5,66 @@ const count = z.number().int().nonnegative();
 const group = { account: z.string(), underlying: z.string() };
 const contract = { ...group, right: z.enum(["P", "C"]).nullable() };
 
+const pct = amount.nullable();
+/** One row of a seller breakdown. Percentages are null when nothing qualifies. */
+const sellerBucket = z.object({
+  key: z.string(),
+  label: z.string(),
+  trades: count,
+  /** Trades with a P&L on the selected basis. */
+  eligible: count,
+  wins: count,
+  winRatePct: pct,
+  pnl: pct,
+  /** Premium kept ÷ premium collected, pooled over the row. */
+  capturePct: pct,
+});
+/** Premium against capital at risk: collateral for puts, notional for calls. */
+const sellerSide = z.object({
+  trades: count,
+  premium: pct,
+  base: pct,
+  returnPct: pct,
+  annualisedPct: pct,
+  annualisedTrades: count,
+  /** Opened and closed on one date: reported as a plain return, never annualised. */
+  sameDay: z.object({ trades: count, returnPct: pct }),
+});
+export const SellerExclusionReasons = [
+  "multi_leg",
+  "mixed_direction",
+  "missing_right",
+  "missing_strike",
+  "missing_multiplier",
+  "no_opening_credit",
+] as const;
+export const SellerSchema = z.object({
+  total: sellerBucket,
+  puts: sellerSide,
+  calls: sellerSide,
+  capture: z.object({ pct, collected: pct, kept: pct }),
+  feeDrag: z.object({
+    pct,
+    fees: pct,
+    grossPremium: pct,
+    trades: count,
+    missing: count,
+  }),
+  outcomes: z.array(sellerBucket),
+  dte: z.array(sellerBucket),
+  weekdays: z.array(sellerBucket),
+  coverage: z.object({
+    candidates: count,
+    included: count,
+    exclusions: z.array(
+      z.object({ reason: z.enum(SellerExclusionReasons), count }),
+    ),
+  }),
+});
+export type SellerAnalytics = z.infer<typeof SellerSchema>;
+export type SellerBucket = z.infer<typeof sellerBucket>;
+export type SellerSide = z.infer<typeof sellerSide>;
+
 export const OptionsSchema = z.object({
   ambiguousTrades: count,
   premiums: z.array(
@@ -45,5 +105,7 @@ export const OptionsSchema = z.object({
       }),
     )
     .nullable(),
+  /** Closed single-leg short puts and calls; absent on older responses. */
+  seller: SellerSchema.optional(),
 });
 export type OptionAnalytics = z.infer<typeof OptionsSchema>;

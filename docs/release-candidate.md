@@ -14,7 +14,7 @@ This candidate covers the journal changes since `f376122`. The package remains p
 ## Upgrade and rollback
 
 1. Before upgrading, record the active build ID, import count and decision watermark. Create, download and verify a backup using the current release. Retain the corresponding application image or source.
-2. Stop the prior process before opening the data directory. Follow the [setup instructions](../README.md) with Node 22.19 or later or the supplied Dockerfile. Startup applies schema 10 for saved reviews.
+2. Stop the prior process before opening the data directory. Follow the [setup instructions](../README.md) with Node 22.19 or later or the supplied Dockerfile. Startup applies schema 10 for saved reviews and schema 11 for the optional, off-by-default IBKR Flex fetch, and schema 12 for the Statement of Funds cash ledger (run a full rebuild afterwards to backfill it).
 3. Check `/health/ready`, the active build, imports and decision history. Inspect the dashboard and open the second lifecycle page if available. Confirm that previously saved reports and source links open. A changed algorithm can mark a build stale. Rebuild and compare retained results before relying on updated totals.
 4. For rollback, stop the new process. Preserve its data separately. Restore the pre-upgrade backup with the corresponding older release into a separate directory. Check readiness, the active build and the watermark before switching back. Post-backup changes will be absent. Reconfigure credentials separately. See [backup and restore](../README.md#backup-and-restore).
 

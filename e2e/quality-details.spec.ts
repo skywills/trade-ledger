@@ -105,8 +105,9 @@ test("quality notices lead to the exact allocations and settlement evidence", as
     )
     .toBe("complete");
   await page.goto("/dashboard?currency=USD&basis=broker&preset=all");
-  await expect(page.getByLabel("Data quality", { exact: true })).not.toContainText("basis-reconciled");
-  await expect(page.getByLabel("P&L attribution", { exact: true })).toContainText("basis-reconciled");
+  await page.getByText(/data quality issues?/).click();
+  await expect(page.getByLabel("Data quality", { exact: true })).not.toContainText("matched to opening costs");
+  await expect(page.getByLabel("P&L attribution", { exact: true })).toContainText("matched to opening costs");
   await page
     .getByRole("link", {
       name: "2 completed lifecycles include estimated broker P&L",
@@ -137,9 +138,10 @@ test("quality notices lead to the exact allocations and settlement evidence", as
     ),
   ).toBeVisible();
   await page.goto("/dashboard?currency=USD&basis=broker&preset=all");
-  await page.getByRole("link", { name: "2 completed lifecycles include basis-reconciled broker P&L", exact: true }).click();
+  await page.getByText(/data quality issues?/).click();
+  await page.getByRole("link", { name: "2 completed lifecycles use broker P&L matched to opening costs", exact: true }).click();
   await expect(page).toHaveURL(/scope=basis-reconciled-closed/);
-  const reconciled = page.getByRole("table", { name: "Completed lifecycles with basis-reconciled broker P&L", exact: true });
+  const reconciled = page.getByRole("table", { name: "Completed lifecycles with broker P&L matched to opening costs", exact: true });
   await expect(reconciled.locator("tbody tr")).toHaveCount(2);
   await reconciled.getByRole("link").first().click();
   await expect(page.getByRole("table", { name: "Lifecycle timeline", exact: true }).getByText("Basis-reconciled", { exact: true })).toBeVisible();

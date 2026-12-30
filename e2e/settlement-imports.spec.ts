@@ -36,7 +36,7 @@ test("trade-only imports remain usable and a cash companion completes reconstruc
   await expect(
     page
       .getByRole("table", { name: "Review items", exact: true })
-      .getByText("EVENT_CASH_UNRESOLVED", { exact: false }),
+      .getByText("Event cash unresolved", { exact: false }),
   ).toHaveCount(2);
   await page.goto("/imports");
   await page
@@ -91,7 +91,7 @@ test("trade-only imports remain usable and a cash companion completes reconstruc
   await expect(
     page
       .getByRole("table", { name: "Lifecycle timeline", exact: true })
-      .getByText("cash settlement", { exact: true }),
+      .getByText("Cash settlement", { exact: true }),
   ).toBeVisible();
   await expect(
     page

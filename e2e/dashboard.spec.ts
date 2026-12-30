@@ -173,7 +173,7 @@ test("Overview shows metrics, exact chart tables and strategy links", async ({
 }) => {
   await stub(page);
   await page.goto("/dashboard?unit=strategy&currency=USD&preset=all");
-  await expect(page.getByTestId("metric-pnl")).toContainText("10456.24");
+  await expect(page.getByTestId("metric-pnl")).toContainText("10,456.24");
   await expect(page.getByTestId("metric-win-rate")).toContainText("70.84%");
   await expect(page.getByTestId("metric-closed")).toContainText("679");
   await expect(page.getByTestId("metric-open")).toContainText("19");
@@ -184,7 +184,7 @@ test("Overview shows metrics, exact chart tables and strategy links", async ({
     .click();
   await expect(
     page.getByRole("table", { name: "Cumulative strategy P&L data" }),
-  ).toContainText("10456.24");
+  ).toContainText("10,456.24");
   await expect(
     page.getByRole("link", { name: "Synthetic trade" }).first(),
   ).toHaveAttribute("href", /\/strategies\/s-/);
@@ -335,7 +335,7 @@ test("Reports keeps reviewed values and notes in a printable report", async ({
   await expect(
     page.getByRole("heading", { name: "Trading report", exact: true }),
   ).toBeVisible();
-  await expect(page.getByTestId("metric-pnl")).toContainText("10456.24");
+  await expect(page.getByTestId("metric-pnl")).toContainText("10,456.24");
   await expect(page.getByText("Ledger ledger", { exact: false })).toBeVisible();
   await page
     .getByLabel("Unsaved review notes")
@@ -348,7 +348,7 @@ test("Reports keeps reviewed values and notes in a printable report", async ({
   await expect(
     page
       .getByRole("table", { name: "Performance by strategy", exact: true })
-      .getByText("stock", { exact: true }),
+      .getByText("Stock", { exact: true }),
   ).toBeVisible();
   await page.pdf({
     path: "/tmp/trade-ledger-report.pdf",
@@ -619,6 +619,17 @@ test("shared quality notices disclose and link excluded strategy scopes", async 
     }),
   );
   await page.goto("/dashboard?unit=strategy&currency=USD&preset=all");
+  const quality = page.locator("details.dashboard-quality");
+  await expect(quality.locator("summary")).toContainText(
+    "4 data quality issues",
+  );
+  await expect(
+    page.getByRole("link", {
+      name: "2 closed strategy components with unknown dates",
+      exact: true,
+    }),
+  ).toBeHidden();
+  await quality.locator("summary").click();
   await expect(
     page.getByRole("link", {
       name: "2 closed strategy components with unknown dates",
@@ -664,8 +675,8 @@ test("printed reports identify every active membership filter", async ({
   for (const filter of [
     "Symbol: AXON",
     "Underlying: A",
-    "Strategy type: stock",
-    "Asset class: STK",
+    "Strategy type: Stock",
+    "Asset class: Stock",
   ])
     await expect(context).toContainText(filter);
   await expect(context).toBeVisible();
@@ -812,7 +823,26 @@ test("explains a daily contribution to cumulative lifecycle results on screen an
         exact: true,
       }),
     });
-  await chart.getByRole("button", { name: /Next point/ }).click();
+  // The reader starts at the latest point, so the final running total is
+  // readable without stepping through the series.
+  await expect(chart.getByRole("button", { name: /Next point/ })).toBeDisabled();
+  await expect(chart.locator("output")).toContainText(
+    "Running total: 120.00 USD",
+  );
+  await chart.getByRole("button", { name: /Previous point/ }).click();
+  await expect(chart.locator("output")).toContainText(
+    "Running total: 100.00 USD",
+  );
+  const reader = chart.getByRole("slider");
+  await reader.focus();
+  await page.keyboard.press("End");
+  await expect(chart.getByTestId("chart-tooltip")).toContainText("2026-09-02");
+  await expect(chart.getByTestId("chart-tooltip")).toContainText(
+    "Running total 120.00 USD",
+  );
+  await reader.hover({ position: { x: 60, y: 60 } });
+  await expect(chart.getByTestId("chart-tooltip")).toContainText("2026-09-01");
+  await page.mouse.move(0, 0);
   await expect(chart.locator("output")).toContainText(
     "Running total: 120.00 USD",
   );
@@ -835,7 +865,7 @@ test("explains a daily contribution to cumulative lifecycle results on screen an
         }),
       })
       .locator("svg .chart-scale"),
-  ).toContainText("120");
+  ).toContainText("100");
 });
 
 test("account choices use snapshot currencies even during quiet months", async ({
@@ -870,4 +900,59 @@ test("account choices use snapshot currencies even during quiet months", async (
   await currency.selectOption("USD");
   await expect(page.getByText(/Account A has no EUR activity/)).toHaveCount(0);
   await expect(account).toHaveValue("A");
+});
+
+test("Reports opens on the latest month with activity when the default month is empty", async ({
+  page,
+}) => {
+  await page.route("**/api/analytics?*", (route) =>
+    route.fulfill({
+      json: aggregateAnalytics(
+        performanceFixture(),
+        parseAnalyticsQuery(
+          Object.fromEntries(new URL(route.request().url()).searchParams),
+        ),
+      ),
+    }),
+  );
+  await page.goto("/dashboard/reports?unit=strategy&currency=USD");
+  await expect(page).toHaveURL(/from=2026-09-01&to=2026-09-30/);
+  await expect(
+    page.getByText("Showing September 2026, the most recent month with activity", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(page.getByTestId("metric-closed")).toContainText("679");
+  await expect(page.getByLabel("From", { exact: true })).toHaveValue(
+    "2026-09-01",
+  );
+});
+
+test("filter changes keep the previous figures visible while new ones load", async ({
+  page,
+}) => {
+  const release = createGate();
+  let gated = false;
+  await page.route("**/api/analytics?*", async (route) => {
+    if (gated) await release.wait;
+    await route.fulfill({ json: data });
+  });
+  await page.goto("/dashboard?unit=strategy&currency=USD&preset=all");
+  await expect(page.getByTestId("metric-pnl")).toContainText("10,456.24");
+  gated = true;
+  try {
+    await page.getByLabel("P&L basis").selectOption("reconstructed");
+    await expect(page.getByTestId("dashboard-content")).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    await expect(page.getByTestId("metric-pnl")).toContainText("10,456.24");
+    await expect(page.getByText("Loading analytics…")).toHaveCount(0);
+  } finally {
+    release.open();
+  }
+  await expect(page.getByTestId("dashboard-content")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
 });

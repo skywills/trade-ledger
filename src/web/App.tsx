@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChatPage } from "./chat/ChatPage.js";
+import { ErrorBoundary } from "./components.js";
 import { DashboardPage } from "./dashboard/DashboardPage.js";
 import { ImportsPage, importRowNumber } from "./imports/ImportsPage.js";
 import { JournalPage } from "./journal/JournalPage.js";
@@ -8,8 +9,14 @@ import { CampaignDetail } from "./lifecycles/CampaignDetail.js";
 import { LifecycleDetail } from "./lifecycles/LifecycleDetail.js";
 import { LifecyclesPage } from "./lifecycles/LifecyclesPage.js";
 import { MaintenancePage } from "./maintenance/MaintenancePage.js";
-import { Link, useLocation } from "./navigation.js";
+import {
+  currentNavigation,
+  Link,
+  savedScrollPosition,
+  useLocation,
+} from "./navigation.js";
 import { ReviewPage } from "./review/ReviewPage.js";
+import { restoreWindowScroll } from "./scroll.js";
 import { TransactionsPage } from "./transactions/TransactionsPage.js";
 
 function NotFound() {
@@ -54,6 +61,7 @@ function resolveRoute(
         (segment !== undefined &&
           segment !== "analysis" &&
           segment !== "insights" &&
+          segment !== "income" &&
           segment !== "open-positions" &&
           segment !== "reports")
       )
@@ -62,6 +70,7 @@ function resolveRoute(
         overview: "Dashboard",
         analysis: "Analysis",
         insights: "Insights",
+        income: "Income",
         "open-positions": "Open positions",
         reports: "Reports",
       };
@@ -163,6 +172,26 @@ function NavLink({
   );
 }
 
+/**
+ * A new navigation starts at the top of the page; Back/Forward returns to
+ * where that history entry was left. Restoring retries briefly because the
+ * page's data, and so its height, arrives after the first render.
+ */
+function useScrollRestoration(pathname: string, search: string) {
+  const previousPath = useRef<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: search changes are navigations too
+  useEffect(() => {
+    const cameFrom = previousPath.current;
+    previousPath.current = pathname;
+    if (cameFrom === null) return;
+    const { type, key } = currentNavigation();
+    if (type === "pop")
+      return restoreWindowScroll(savedScrollPosition(key) ?? 0);
+    if (cameFrom !== pathname) window.scrollTo({ top: 0 });
+    return undefined;
+  }, [pathname, search]);
+}
+
 /** Application shell with the history-driven navigation and route switch. */
 export function App() {
   const { pathname, search } = useLocation();
@@ -204,8 +233,8 @@ export function App() {
       return;
     }
     mainRef.current?.focus({ preventScroll: true });
-    window.scrollTo({ top: 0 });
   }, [pathname]);
+  useScrollRestoration(pathname, search);
 
   return (
     <div className="app-shell">
@@ -242,7 +271,7 @@ export function App() {
         </nav>
       </header>
       <main id="main-content" className="app-main" ref={mainRef} tabIndex={-1}>
-        {page}
+        <ErrorBoundary resetKey={`${pathname}${search}`}>{page}</ErrorBoundary>
       </main>
     </div>
   );

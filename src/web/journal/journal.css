@@ -1,0 +1,224 @@
+/* Journal list: review notice, row names and the phone card layout. */
+.journal-review-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-3) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--warn);
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  color: var(--text);
+}
+
+.journal-review-reason {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  white-space: normal;
+}
+
+.journal-cards {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.journal-card {
+  display: grid;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.journal-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.journal-card-head a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.journal-card-pnl {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.journal-card-pnl strong {
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-card-dates {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.journal-card dl {
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.journal-card dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Strategy page: the trader's note form and the collapsed corrections. */
+.strategy-notes {
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-4) 0;
+}
+
+.strategy-notes form {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 40rem;
+}
+
+.strategy-notes textarea,
+.strategy-notes input {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.strategy-notes textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+.strategy-notes .form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.strategy-notes .form-error {
+  margin: 0;
+  color: var(--danger);
+}
+
+.strategy-advanced {
+  margin: var(--space-4) 0;
+}
+
+.strategy-advanced > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.decision-editor .kind-hint,
+.decision-editor .field-hint {
+  margin-top: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.decision-editor select,
+.decision-editor input,
+.decision-editor textarea {
+  max-width: 100%;
+}
+
+/* Per-trade labels: chips on journal rows and the editor on a strategy page. */
+.journal-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.journal-tags .badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.journal-tags .journal-tag-setup {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: transparent;
+}
+
+.journal-tags .journal-tag-mistake {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: transparent;
+}
+
+.tag-input {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.tag-input-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tag-input-chips .badge {
+  font-size: var(--text-sm);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+button.tag-input-remove {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.tag-input-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.tag-input-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tag-input-hint {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.strategy-tags-rebuild {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  max-width: 40rem;
+}
+
+.strategy-tags-rebuild p {
+  margin: 0;
+}

@@ -104,6 +104,9 @@ export function registerJournalReset(
           )
           .run(new Date().toISOString());
         // Dependency order keeps foreign-key enforcement enabled throughout reset.
+        // Fetch history describes the deleted journal; Flex settings and the
+        // token file are configuration and persist, like model profiles.
+        store.db.exec("DELETE FROM flex_fetch_runs");
         for (const table of [
           "ai_runs",
           "chat_threads",
@@ -123,6 +126,7 @@ export function registerJournalReset(
         for (const table of [
           "decisions",
           "strategy_identities",
+          "cash_entries",
           "transaction_sources",
           "lot_details",
           "ledger_issues",

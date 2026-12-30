@@ -237,7 +237,7 @@ describe("strategy accounting over normalized ledgers", () => {
       const eur = accounted.strategies.find((s) => s.currency === "EUR");
       expect(usd?.openingAmount).toBe("1000");
       expect(eur?.openingAmount).toBe("900");
-      expect(formatMoney(usd?.openingAmount ?? null, "USD")).toBe("1000.00");
+      expect(formatMoney(usd?.openingAmount ?? null, "USD")).toBe("1,000.00");
       expect(formatMoney(eur?.openingAmount ?? null, "EUR")).toBe("900.00");
     }));
 

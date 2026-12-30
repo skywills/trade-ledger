@@ -1,5 +1,5 @@
 import { type AnalyticsQuery, validDay } from "../../shared/analytics.js";
-import type { Execution, Strategy } from "../../shared/domain.js";
+import type { Execution, Instrument, Strategy } from "../../shared/domain.js";
 import {
   normalizeSymbol,
   normalizeUnderlyingKey,
@@ -12,6 +12,15 @@ import {
 } from "./lifecycles.js";
 import { invalid } from "./query.js";
 import type { AnalyticsSnapshot } from "./snapshot.js";
+import {
+  hasTagFilter,
+  matchesTagFilters,
+  normalizeTagFilters,
+  type TaggedSnapshot,
+  type UnitTagIndex,
+  unitTagIndex,
+  unitVocabulary,
+} from "./tags.js";
 export const bucket = (values: readonly string[]): string => {
   const unique = [...new Set(values)];
   return unique.length === 0
@@ -48,6 +57,47 @@ export interface AnalyticsOptions {
   underlyings: { key: string; label: string }[];
   strategyTypes: string[];
   assetClasses: string[];
+  openHoldings: OpenHolding[];
+  latestActivityDate: string | null;
+  /** Labels in use; absent when the snapshot carries no tag index. */
+  tags?: { setups: string[]; mistakes: string[]; tags: string[] };
+}
+export interface OpenHolding {
+  symbol: string;
+  underlying: string;
+  expiry: string | null;
+  strike: string | null;
+  putCall: "P" | "C" | null;
+}
+/** Distinct contracts with a non-zero remaining position, sorted by symbol. */
+function openHoldings(
+  open: readonly Strategy[],
+  instruments: ReadonlyMap<string, Instrument>,
+): OpenHolding[] {
+  const held = new Map<string, OpenHolding>();
+  for (const strategy of open)
+    for (const position of strategy.positions) {
+      const instrument = instruments.get(position.instrumentKey);
+      if (!instrument || !/[1-9]/.test(position.quantity)) continue;
+      const symbol = normalizeSymbol(instrument.symbol);
+      held.set(symbol, {
+        symbol,
+        underlying: underlyingSymbol(instrument),
+        expiry: instrument.expiry,
+        strike: instrument.strike,
+        putCall: instrument.putCall,
+      });
+    }
+  return [...held.values()].sort((a, b) => a.symbol.localeCompare(b.symbol));
+}
+function latestDay(dates: readonly (string | null)[]): string | null {
+  return dates.reduce<string | null>(
+    (latest, date) =>
+      date !== null && validDay(date) && (latest === null || date > latest)
+        ? date
+        : latest,
+    null,
+  );
 }
 export interface AnalyticsScope {
   snapshot: AnalyticsSnapshot;
@@ -62,6 +112,8 @@ export interface AnalyticsScope {
   lifecycleMembers: ReturnType<typeof indexLifecycleMembers> | undefined;
   attribution: Map<string, { underlying: string; assetClass: string }>;
   excludedUnallocated: number;
+  /** Tags per analytics unit; absent when the snapshot carries no tag index. */
+  tags?: UnitTagIndex;
 }
 function index(snapshot: AnalyticsSnapshot) {
   const exec = new Map(
@@ -88,9 +140,10 @@ export function strategyUnderlying(
   );
 }
 export function resolveScope(
-  snapshot: AnalyticsSnapshot,
+  tagged: TaggedSnapshot,
   input: AnalyticsQuery,
 ): AnalyticsScope {
+  let snapshot: AnalyticsSnapshot = tagged;
   const lifecycleMode = input.unit !== "strategy";
   if (!lifecycleMode && input.campaignId)
     invalid("Campaign filters require lifecycle mode.");
@@ -100,6 +153,13 @@ export function resolveScope(
     (lifecycleData?.lifecycles ?? []).map((cycle) => [cycle.id, cycle]),
   );
   const all = snapshot.projection?.strategies ?? [];
+  const tags =
+    tagged.strategyTags === undefined
+      ? undefined
+      : unitTagIndex(
+          tagged.strategyTags,
+          lifecycleMode ? (lifecycleData?.lifecycles ?? []) : undefined,
+        );
   const { exec, members } = index(snapshot);
   const executions = [...exec.values()];
   const sorted = (values: string[]) => [...new Set(values)].sort();
@@ -130,7 +190,7 @@ export function resolveScope(
     (lifecycleMode
       ? cycles.get(s.id)?.account === input.account
       : members.get(s.id)?.some((e) => e.account === input.account));
-  const options: AnalyticsOptions = {
+  const baseOptions = {
     ...(input.campaignId
       ? {
           campaignName: lifecycleData?.campaigns.find(
@@ -166,16 +226,21 @@ export function resolveScope(
     ...(input.underlying
       ? { underlying: normalizeUnderlyingKey(input.underlying) }
       : {}),
-    currency: input.currency ?? options.currencies[0],
+    ...normalizeTagFilters(input),
+    currency: input.currency ?? baseOptions.currencies[0],
   };
   if (query.currency && !currencies.includes(query.currency))
     invalid("Currency is not present in this snapshot.");
+  const inAccountCurrency = (e: Execution) =>
+    e.currency === query.currency &&
+    (!query.account || e.account === query.account);
   const selected = all.filter(
     (s) =>
       s.currency === query.currency &&
       (!query.campaignId ||
         cycles.get(s.id)?.campaignId === query.campaignId) &&
       matchesAccount(s) &&
+      matchesTagFilters(tags, s.id, query) &&
       (!query.strategyType || s.type === query.strategyType) &&
       (!query.underlying ||
         attribution.get(s.id)?.underlying === query.underlying) &&
@@ -188,6 +253,32 @@ export function resolveScope(
           (e) => e.instrument.assetClass === query.assetClass,
         )),
   );
+  const options: AnalyticsOptions = {
+    ...baseOptions,
+    openHoldings: openHoldings(
+      all.filter(
+        (s) =>
+          s.currency === query.currency &&
+          matchesAccount(s) &&
+          (s.status === "open" || s.status === "partially_closed"),
+      ),
+      new Map(executions.map((e) => [e.instrument.key, e.instrument])),
+    ),
+    latestActivityDate: latestDay([
+      ...selected.filter((s) => s.status === "closed").map((s) => s.closeDate),
+      ...executions.filter(inAccountCurrency).map((e) => e.date),
+    ]),
+    ...(tags === undefined
+      ? {}
+      : {
+          tags: unitVocabulary(
+            tags,
+            all
+              .filter((s) => s.currency === query.currency && matchesAccount(s))
+              .map((s) => s.id),
+          ),
+        }),
+  };
   const selectedIds = new Set(selected.map((s) => s.id));
   const allocated = new Set(
     (snapshot.projection?.allocations ?? []).map((a) => a.executionKey),
@@ -213,6 +304,7 @@ export function resolveScope(
     query.strategyType ||
       query.underlying ||
       query.campaignId ||
+      hasTagFilter(query) ||
       (lifecycleMode && (query.symbol || query.assetClass)),
   );
   const scopedExec = baseExec.filter(
@@ -234,6 +326,7 @@ export function resolveScope(
     query,
     options,
     attribution,
+    ...(tags === undefined ? {} : { tags }),
     selected,
     closed: selected.filter(
       (s) => s.status === "closed" && inPeriod(s.closeDate, query),

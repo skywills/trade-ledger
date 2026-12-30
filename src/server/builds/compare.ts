@@ -177,6 +177,13 @@ export function compareBuilds(
     const before = capture(db, prior),
       after = capture(db, current);
     let changedExecutions = 0;
+    const breakdown: ComparisonSummary["breakdown"] = {
+      added: 0,
+      removed: 0,
+      revised: 0,
+      allocation: 0,
+      evidence: 0,
+    };
     const changes: Comparison["changes"] = [];
     for (const key of new Set([
       ...before.fills.keys(),
@@ -203,7 +210,6 @@ export function compareBuilds(
         if (!fields.length) continue;
       }
       changedExecutions++;
-      if (mode === "summary") continue;
       const kind = !a
         ? "added"
         : !b
@@ -213,6 +219,8 @@ export function compareBuilds(
             : fields.includes("allocation")
               ? "allocation"
               : "evidence";
+      breakdown[kind]++;
+      if (mode === "summary") continue;
       changes.push({
         kind,
         fields,
@@ -225,6 +233,7 @@ export function compareBuilds(
         before: before.summary,
         after: after.summary,
         changedExecutions,
+        breakdown,
       };
     const low = Math.min(before.summary.watermark, after.summary.watermark);
     const high = Math.max(before.summary.watermark, after.summary.watermark);

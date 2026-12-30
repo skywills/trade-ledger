@@ -141,9 +141,20 @@ export function MaintenancePage() {
           Rebuild
         </h3>
         <p className="muted">
-          Use a full rebuild to include newly imported files. Use a projection
-          rebuild to apply decisions to the existing ledger.
+          A build is a saved snapshot of the journal, calculated from your
+          imported files and review decisions.
         </p>
+        <ul className="muted field-help">
+          <li>
+            <strong>Rebuild full</strong> re-reads every imported file and
+            recalculates everything. Use it after importing new files.
+          </li>
+          <li>
+            <strong>Rebuild projection</strong> keeps the trades already read
+            and only re-applies your decisions (groupings, connections and
+            corrections). It is faster; use it after changing decisions.
+          </li>
+        </ul>
         <p className="action-row">
           <button
             type="button"
@@ -188,7 +199,8 @@ export function MaintenancePage() {
           Rollback
         </h3>
         <p className="muted">
-          Restore a previously retained build. This replaces the active build.
+          Switch the journal back to an earlier build (snapshot). This replaces
+          the active build; your imported files and decisions are kept.
         </p>
         <p>
           <label>

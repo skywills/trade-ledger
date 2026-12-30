@@ -13,6 +13,7 @@ Read fields by header. Existing column names remain available. In transaction ex
 | `filterAccount` | Selected account, independent of the row account |
 | `filterSymbol`, `filterUnderlying` | Normalized symbol and underlying bucket key, including aliases such as BRK.B |
 | `filterAssetClass`, `filterStrategyType` | Selected asset class and strategy type |
+| `filterTag`, `filterSetup`, `filterMistake` | Selected tag, setup and mistake category |
 | `scope` | Drill selection, with `closed` as the default |
 | `outcome` | Selected result, such as win or loss |
 | `groupBy`, `group` | Drill dimension and group key |
@@ -40,3 +41,12 @@ Open **Dashboard → Insights** or request `GET /api/analytics/insights` with th
 - **Option premium income** groups signed short opening and buyback net cash by account, underlying and option side on execution dates. Open positions can contribute. Mixed and unknown trade actions are excluded. Do not add these flows to realized P&L. Assignment rows link to source evidence when available.
 - **Wheel performance** requires lifecycle mode. Named campaigns take precedence. Automatic detection requires a short put assignment, linked shares and a later covered call within one lifecycle. Incomplete linkage can leave a sequence undetected. Open counts use current positions, while closed results use the selected period.
 - **Saved review trends** count snapshots across builds with exactly matching currency, account, P&L basis, reporting unit and trade filters. An all-account view counts all-account reviews only. The end date of the report determines period membership and month, falling back to the UTC save date. Changed snapshots for one period count separately. Recurring categories appear after two matching reviews, ignoring case and repeated whitespace.
+
+## Income
+
+Open **Dashboard → Income** or request `GET /api/analytics/income` with optional `account`, `currency`, `from` and `to`. Other dashboard filters do not apply.
+
+- Rows come from the Statement of Funds section of an Activity Flex report. Imports made before schema 12 need a **full rebuild**. Trade (BUY/SELL) rows and matched option settlements are already in your trades and are not repeated here.
+- **Net income** is dividends, payments in lieu, withholding tax, interest and fees, with signs as reported. Deposits, withdrawals and unclassified rows are listed but never counted as income.
+- Currencies are never added together or converted. The tab follows the dashboard currency, whose choices come from trading activity, so a currency that appears only in cash rows cannot be selected there; request the API without `currency` to see every currency.
+- Ambiguous repeats, unreadable rows and base-currency restatements are left out of totals and counted under **Coverage**.

@@ -1,0 +1,61 @@
+/* Filter bar shared by the transactions ledger and the journal. */
+.filter-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: var(--space-3);
+  align-items: end;
+  margin: var(--space-3) 0;
+}
+
+.filter-bar label {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.filter-bar input,
+.filter-bar select {
+  width: 100%;
+  min-width: 0;
+}
+
+.filter-bar .filter-search {
+  grid-column: span 2;
+}
+
+.filter-bar-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.filter-bar-footer .toolbar-count {
+  margin-left: auto;
+}
+
+.filter-more {
+  margin: 0 0 var(--space-3);
+}
+
+.filter-more > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--accent);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 640px) {
+  .filter-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .filter-bar input,
+  .filter-bar select {
+    min-height: 44px;
+  }
+}

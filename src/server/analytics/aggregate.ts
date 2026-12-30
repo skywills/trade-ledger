@@ -22,7 +22,7 @@ import {
   resolveScope,
   selectedPnl,
 } from "./scope.js";
-import type { AnalyticsSnapshot } from "./snapshot.js";
+import { type TaggedSnapshot, tagBreakdown } from "./tags.js";
 import { summarizeTransactions } from "./transactions.js";
 export function strategyResult(
   s: Strategy,
@@ -56,6 +56,16 @@ function group(
     ...closedStats({ closed: rows, query: scope.query }).summary,
   };
 }
+/** Largest P&L first; groups without a P&L last; ties by key. */
+function byPnlDescending(a: GroupRow, b: GroupRow): number {
+  return a.pnl === null
+    ? b.pnl === null
+      ? a.key.localeCompare(b.key)
+      : 1
+    : b.pnl === null
+      ? -1
+      : new Money(b.pnl).cmp(a.pnl) || a.key.localeCompare(b.key);
+}
 /** Bound both inferred and explicit endpoints before generating a report. */
 export function monthlySpan({ query, closed, executions }: AnalyticsScope) {
   let first = query.from,
@@ -84,7 +94,7 @@ export function monthlySpan({ query, closed, executions }: AnalyticsScope) {
   return { year, month, monthCount };
 }
 export function aggregateAnalytics(
-  snapshot: AnalyticsSnapshot,
+  snapshot: TaggedSnapshot,
   query: AnalyticsQuery,
 ): AnalyticsResponse {
   return aggregateScope(resolveScope(snapshot, query));
@@ -101,16 +111,15 @@ export function aggregateScope(scope: AnalyticsScope): AnalyticsResponse {
         : (scope.attribution.get(s.id)?.underlying ?? "__unknown__");
     return [...groupBy(scope.closed, key)]
       .map(([k, rows]) => group(scope, k, bucketLabel(k), rows))
-      .sort((a, b) =>
-        a.pnl === null
-          ? b.pnl === null
-            ? a.key.localeCompare(b.key)
-            : 1
-          : b.pnl === null
-            ? -1
-            : new Money(b.pnl).cmp(a.pnl) || a.key.localeCompare(b.key),
-      );
+      .sort(byPnlDescending);
   };
+  const unitTags = scope.tags;
+  const byLabel = (dimension: "tag" | "setup" | "mistake") =>
+    unitTags === undefined
+      ? []
+      : tagBreakdown(scope.closed, unitTags, dimension, (key, label, rows) =>
+          group(scope, key, label, rows),
+        ).sort(byPnlDescending);
   const closedByMonth = groupBy(scope.closed, (s) =>
     (s.closeDate ?? "").slice(0, 7),
   );
@@ -177,6 +186,13 @@ export function aggregateScope(scope: AnalyticsScope): AnalyticsResponse {
     monthly,
     byStrategyType: breakdown("strategyType"),
     byUnderlying: breakdown("underlying"),
+    ...(unitTags === undefined
+      ? {}
+      : {
+          byTag: byLabel("tag"),
+          bySetup: byLabel("setup"),
+          byMistake: byLabel("mistake"),
+        }),
     recent: recent.slice(0, 10).map((s) => strategyResult(s, scope)),
     best: ranked
       .filter((s) => new Money(selectedPnl(s, scope.query) ?? "0").gt(0))

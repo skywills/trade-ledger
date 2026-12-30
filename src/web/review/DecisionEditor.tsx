@@ -1,40 +1,81 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  AnalysisEnvelopeSchema,
+  type RunSummaryDto,
+} from "../../shared/api.js";
+import {
   ApiError,
   DecisionResponseSchema,
   ImportsEnvelope,
   JournalEnvelope,
+  RunSummariesEnvelope,
+  request,
   requestJson,
   TransactionsEnvelope,
 } from "../api.js";
 import { ErrorPanel, Loading } from "../components.js";
+import { enumLabel } from "../labels.js";
+import { formatInstant } from "../timestamps.js";
 import { notifyDecisionSaved } from "./DecisionHistory.js";
+import { moreChoices, selectField, textField } from "./decision-fields.js";
 import {
   type Built,
   buildDecision,
+  decisionKindLabel,
+  defaultMatchLabel,
   KINDS,
   type Kind,
 } from "./decision-input.js";
 import { useDecisionOptions } from "./useDecisionOptions.js";
 
+const LIFECYCLE_EVENTS = ["assignment", "exercise", "expiry", "roll"] as const;
+type LifecycleEvent = (typeof LIFECYCLE_EVENTS)[number];
+
+const STRATEGY_KINDS: readonly Kind[] = [
+  "notes",
+  "stop_loss",
+  "group_explicit",
+  "manual_allocation",
+];
+const EXECUTION_KINDS: readonly Kind[] = [
+  "identity_binding",
+  "group_explicit",
+  "manual_allocation",
+  "lifecycle",
+];
+const IMPORT_KINDS: readonly Kind[] = ["import_exclusion", "import_inclusion"];
+
+function runLabel(run: RunSummaryDto): string {
+  const pending =
+    run.pendingProposals === 1
+      ? "1 open suggestion"
+      : `${run.pendingProposals} open suggestions`;
+  return `Suggestions from ${formatInstant(run.createdAt)} · ${pending}`;
+}
+
 /**
- * Manual reconciliation editor. It lists stable references with quantities and
- * never asks the user to edit JSON; financially consequential decisions are
- * shown as a confirmation preview before the retained append.
+ * Notes and corrections editor. Every choice is a picker over the journal's
+ * own records, so nobody types an internal identifier; corrections that
+ * change grouping or which files count are previewed before the retained
+ * append. With `advancedOnly` the everyday note and stop-price kinds are left
+ * to the page's own form.
  */
 export function DecisionEditor({
   fixedStrategyId,
   initialNotes,
   initialStopLoss,
+  advancedOnly = false,
   onSubmitted,
 }: {
   fixedStrategyId?: string;
   initialNotes?: string | null;
   initialStopLoss?: string | null;
+  advancedOnly?: boolean;
   onSubmitted?: () => void;
 }) {
+  // Newest first, so the first page of each picker holds the recent records.
   const journal = useDecisionOptions(
-    "/api/journal?pageSize=100",
+    "/api/journal?pageSize=100&sort=openingDate&order=desc",
     JournalEnvelope,
   );
   const imports = useDecisionOptions(
@@ -42,19 +83,27 @@ export function DecisionEditor({
     ImportsEnvelope,
   );
   const transactions = useDecisionOptions(
-    "/api/transactions?pageSize=100",
+    "/api/transactions?pageSize=100&sort=date&order=desc",
     TransactionsEnvelope,
+  );
+  // Only the "dismiss a suggestion" picker reads these; a failure here must
+  // not block the rest of the editor.
+  const runs = useDecisionOptions(
+    "/api/analysis?pageSize=100",
+    RunSummariesEnvelope,
   );
 
   const strategies = journal.items;
   const importList = imports.items;
   const executions = transactions.items;
+  const kinds = advancedOnly ? KINDS.filter((entry) => entry.advanced) : KINDS;
 
-  const [kind, setKind] = useState<Kind>("notes");
+  const [kind, setKind] = useState<Kind>(kinds[0]?.value ?? "notes");
   const [strategyId, setStrategyId] = useState(fixedStrategyId ?? "");
   const [notes, setNotes] = useState(initialNotes ?? "");
   const [stopPrice, setStopPrice] = useState(initialStopLoss ?? "");
   const [importId, setImportId] = useState("");
+  const [runId, setRunId] = useState("");
   const [evidenceHash, setEvidenceHash] = useState("");
   const [reason, setReason] = useState("");
   const [sourceKey, setSourceKey] = useState("");
@@ -63,9 +112,8 @@ export function DecisionEditor({
   const [expectedQuantity, setExpectedQuantity] = useState("");
   const [chosenId, setChosenId] = useState("");
   const [mergedIds, setMergedIds] = useState<string[]>([]);
-  const [lifecycleEvent, setLifecycleEvent] = useState<
-    "assignment" | "exercise" | "expiry" | "roll"
-  >("assignment");
+  const [lifecycleEvent, setLifecycleEvent] =
+    useState<LifecycleEvent>("assignment");
   const [allocQuantity, setAllocQuantity] = useState("");
   const [allocCash, setAllocCash] = useState("");
 
@@ -119,10 +167,6 @@ export function DecisionEditor({
   const effectiveStrategyId = fixedStrategyId ?? strategyId;
   const strategyById = new Map(strategies.map((entry) => [entry.id, entry]));
 
-  function resetFrivolous() {
-    setResult(null);
-  }
-
   function validate(): Built | null {
     try {
       return buildDecision({
@@ -154,7 +198,7 @@ export function DecisionEditor({
   }
 
   function onPreview() {
-    resetFrivolous();
+    setResult(null);
     setError(null);
     const built = validate();
     if (built !== null) setPreview(built);
@@ -196,6 +240,7 @@ export function DecisionEditor({
       notifyDecisionSaved();
       onSubmitted?.();
     } catch (caught) {
+      // Whatever was typed stays in the form: only the message changes.
       if (
         caught instanceof ApiError &&
         (caught.code === "STALE_INPUT" || caught.code === "ALLOCATION_CONFLICT")
@@ -220,10 +265,39 @@ export function DecisionEditor({
 
   function onRecord() {
     if (inFlight.current) return;
-    resetFrivolous();
+    setResult(null);
     setError(null);
     const built = validate();
     if (built !== null) void submit(built);
+  }
+
+  /** Resolves the picked suggestion run to the evidence it was based on. */
+  async function onPickRun(id: string) {
+    setRunId(id);
+    setEvidenceHash("");
+    if (id === "") return;
+    try {
+      const { run } = await request(
+        `/api/analysis/${encodeURIComponent(id)}`,
+        AnalysisEnvelopeSchema,
+      );
+      setEvidenceHash(run.evidence.contentHash);
+    } catch (caught) {
+      setRunId("");
+      setError(
+        `Could not load that suggestion: ${caught instanceof Error ? caught.message : String(caught)}`,
+      );
+    }
+  }
+
+  function onPickSource(key: string) {
+    setSourceKey(key);
+    const execution = executions.find((entry) => entry.key === key);
+    setAllocQuantity(execution?.quantity ?? "");
+    setAllocCash(execution?.netCash ?? "");
+    // Pre-fill what identifies the transaction so nothing has to be typed.
+    setExpectedQuantity(execution?.quantity ?? "");
+    setCanonical(execution ? defaultMatchLabel(execution) : "");
   }
 
   if (
@@ -250,112 +324,105 @@ export function DecisionEditor({
     );
   }
 
+  const picksStrategy =
+    fixedStrategyId === undefined && STRATEGY_KINDS.includes(kind);
+  // Only the lists the chosen correction actually picks from are offered.
   const optionLists = [
-    { label: "strategies", source: journal },
-    { label: "imports", source: imports },
-    { label: "executions", source: transactions },
-  ];
+    {
+      label: "strategies",
+      source: journal,
+      used: picksStrategy || kind === "group_merge",
+    },
+    { label: "imports", source: imports, used: IMPORT_KINDS.includes(kind) },
+    {
+      label: "executions",
+      source: transactions,
+      used: EXECUTION_KINDS.includes(kind),
+    },
+    { label: "suggestions", source: runs, used: kind === "rejection" },
+  ].filter((list) => list.used);
 
-  const toggle = (
-    list: string[],
-    setList: (next: string[]) => void,
-    id: string,
-  ) => {
-    setList(
-      list.includes(id) ? list.filter((entry) => entry !== id) : [...list, id],
+  const strategyChoices = strategies.map((strategy) => ({
+    value: strategy.id,
+    label: strategy.description,
+  }));
+  const executionChoices = (withQuantity: boolean) =>
+    executions.map((execution) => ({
+      value: execution.key,
+      label: `${execution.instrument.symbol} ${execution.date}${withQuantity ? ` qty ${execution.quantity}` : ""}`,
+    }));
+  const sourceExecutionField = (withQuantity = true) =>
+    selectField({
+      label: "Source execution",
+      value: sourceKey,
+      placeholder: "Select a source execution",
+      choices: executionChoices(withQuantity),
+      onChange: onPickSource,
+    });
+
+  const toggleMerged = (id: string) => {
+    setMergedIds(
+      mergedIds.includes(id)
+        ? mergedIds.filter((entry) => entry !== id)
+        : [...mergedIds, id],
     );
   };
+  const title = advancedOnly
+    ? "Advanced corrections"
+    : "Record a note or correction";
 
   return (
     <section
       className="decision-editor"
-      aria-label="Manual decisions"
+      aria-label={title}
       onChangeCapture={() => {
         setPreview(null);
         setError(null);
         setResult(null);
       }}
     >
-      <h3>Manual decisions</h3>
+      {advancedOnly ? null : <h3>{title}</h3>}
 
-      <details data-testid="candidates" className="candidates">
-        <summary>Stable references</summary>
-        <ul>
-          {strategies.map((strategy) => (
-            <li key={strategy.id}>
-              {strategy.description} · {strategy.currency} ·{" "}
-              {strategy.status.replaceAll("_", " ")} · qty{" "}
-              {strategy.positions.map((entry) => entry.quantity).join("/") ||
-                "0"}
-            </li>
-          ))}
-        </ul>
-      </details>
-
-      {optionLists.map(({ label, source }) => (
-        <div key={label}>
-          {source.moreError && <p role="alert">{source.moreError}</p>}
-          {source.data && source.items.length < source.data.total && (
-            <p>
-              <span role="status">
-                {source.items.length} of {source.data.total} {label} available.{" "}
-              </span>
-              <button
-                type="button"
-                disabled={source.busy}
-                onClick={() => void source.loadMore()}
-              >
-                {source.busy ? "Loading…" : `Load more ${label}`}
-              </button>
-            </p>
-          )}
-        </div>
-      ))}
-
-      <p>
-        <label>
-          Decision kind{" "}
-          <select
-            aria-label="Decision kind"
-            value={kind}
-            onChange={(event) => {
-              setKind(event.target.value as Kind);
-              setPreview(null);
-              setError(null);
-            }}
-          >
-            {KINDS.map((entry) => (
-              <option key={entry.value} value={entry.value}>
-                {entry.label}
-              </option>
-            ))}
-          </select>
-        </label>
+      {selectField({
+        label: "What do you want to do?",
+        value: kind,
+        choices: kinds.map((entry) => ({
+          value: entry.value,
+          label: entry.label,
+        })),
+        onChange: (value) => {
+          setKind(value as Kind);
+          setPreview(null);
+          setError(null);
+        },
+      })}
+      <p className="kind-hint" data-testid="kind-description">
+        {kindDef.description}
+        {kindDef.consequential
+          ? " You will see a summary to confirm before anything is saved."
+          : ""}
       </p>
 
-      {fixedStrategyId === undefined &&
-      kind !== "import_exclusion" &&
-      kind !== "import_inclusion" &&
-      kind !== "rejection" &&
-      kind !== "lifecycle" ? (
-        <p>
-          <label>
-            Strategy{" "}
-            <select
-              aria-label="Strategy"
-              value={strategyId}
-              onChange={(event) => setStrategyId(event.target.value)}
-            >
-              <option value="">Select a strategy</option>
-              {strategies.map((strategy) => (
-                <option key={strategy.id} value={strategy.id}>
-                  {strategy.description}
-                </option>
-              ))}
-            </select>
-          </label>
-        </p>
-      ) : null}
+      {optionLists.map(({ label, source }) =>
+        moreChoices({
+          label,
+          shown: source.items.length,
+          total: source.data?.total,
+          busy: source.busy,
+          error: source.moreError,
+          onLoadMore: () => void source.loadMore(),
+        }),
+      )}
+
+      {picksStrategy
+        ? selectField({
+            label: "Strategy",
+            value: strategyId,
+            placeholder: "Select a strategy",
+            choices: strategyChoices,
+            onChange: setStrategyId,
+          })
+        : null}
 
       {kind === "notes" ? (
         <p>
@@ -370,192 +437,122 @@ export function DecisionEditor({
         </p>
       ) : null}
 
-      {kind === "stop_loss" ? (
-        <p>
-          <label>
-            Stop loss price{" "}
-            <input
-              aria-label="Stop loss price"
-              value={stopPrice}
-              onChange={(event) => setStopPrice(event.target.value)}
-            />
-          </label>
-        </p>
-      ) : null}
+      {kind === "stop_loss"
+        ? textField({
+            label: "Stop loss price",
+            value: stopPrice,
+            numeric: true,
+            onChange: setStopPrice,
+          })
+        : null}
 
-      {kind === "import_exclusion" || kind === "import_inclusion" ? (
-        <p>
-          <label>
-            Import{" "}
-            <select
-              aria-label="Import"
-              value={importId}
-              onChange={(event) => setImportId(event.target.value)}
-            >
-              <option value="">Select an import</option>
-              {importList.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.filename}
-                </option>
-              ))}
-            </select>
-          </label>
-        </p>
-      ) : null}
+      {IMPORT_KINDS.includes(kind)
+        ? selectField({
+            label: "Import",
+            value: importId,
+            placeholder: "Select an import",
+            choices: importList.map((entry) => ({
+              value: entry.id,
+              label: entry.filename,
+            })),
+            onChange: setImportId,
+          })
+        : null}
 
       {kind === "rejection" ? (
         <>
-          <p>
-            <label>
-              Evidence hash{" "}
-              <input
-                aria-label="Evidence hash"
-                value={evidenceHash}
-                onChange={(event) => setEvidenceHash(event.target.value)}
-              />
-            </label>
-          </p>
-          <p>
-            <label>
-              Reason{" "}
-              <input
-                aria-label="Reason"
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </label>
-          </p>
+          {selectField({
+            label: "Suggestion to dismiss",
+            value: runId,
+            placeholder:
+              runs.items.length === 0
+                ? "No suggestions to dismiss"
+                : "Select a suggestion run",
+            choices: runs.items.map((run) => ({
+              value: run.id,
+              label: runLabel(run),
+            })),
+            hint: "Suggestions can also be dismissed one by one where they are listed, above.",
+            onChange: (id) => void onPickRun(id),
+          })}
+          {textField({
+            label: "Reason",
+            value: reason,
+            onChange: setReason,
+          })}
+          <details>
+            <summary>Enter a reference manually</summary>
+            {textField({
+              label: "Evidence reference",
+              value: evidenceHash,
+              hint: "Filled in when you pick a suggestion. Paste a reference here only if support gave you one.",
+              onChange: setEvidenceHash,
+            })}
+          </details>
         </>
       ) : null}
 
       {kind === "identity_binding" ? (
         <>
-          <p>
-            <label>
-              Source execution{" "}
-              <select
-                aria-label="Source execution"
-                value={sourceKey}
-                onChange={(event) => setSourceKey(event.target.value)}
-              >
-                <option value="">Select a source execution</option>
-                {executions.map((execution) => (
-                  <option key={execution.key} value={execution.key}>
-                    {execution.instrument.symbol} {execution.date} qty{" "}
-                    {execution.quantity}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </p>
-          <p>
-            <label>
-              Canonical identity{" "}
-              <input
-                aria-label="Canonical identity"
-                value={canonical}
-                onChange={(event) => setCanonical(event.target.value)}
-              />
-            </label>
-          </p>
-          <p>
-            <label>
-              Expected quantity{" "}
-              <input
-                aria-label="Expected quantity"
-                value={expectedQuantity}
-                onChange={(event) => setExpectedQuantity(event.target.value)}
-              />
-            </label>
-          </p>
+          {sourceExecutionField()}
+          {textField({
+            label: "Matching label",
+            value: canonical,
+            hint: "Rows saved with the same label are treated as one transaction. It is filled in from the transaction you pick; repeat this for each duplicate row.",
+            onChange: setCanonical,
+          })}
+          {textField({
+            label: "Expected quantity",
+            value: expectedQuantity,
+            numeric: true,
+            onChange: setExpectedQuantity,
+          })}
         </>
       ) : null}
 
-      {kind === "group_explicit" || kind === "manual_allocation" ? (
-        <p>
-          <label>
-            Source execution{" "}
-            <select
-              aria-label="Source execution"
-              value={sourceKey}
-              onChange={(event) => {
-                setSourceKey(event.target.value);
-                const execution = executions.find(
-                  (entry) => entry.key === event.target.value,
-                );
-                setAllocQuantity(execution?.quantity ?? "");
-                setAllocCash(execution?.netCash ?? "");
-              }}
-            >
-              <option value="">Select a source execution</option>
-              {executions.map((execution) => (
-                <option key={execution.key} value={execution.key}>
-                  {execution.instrument.symbol} {execution.date} qty{" "}
-                  {execution.quantity}
-                </option>
-              ))}
-            </select>
-          </label>
-        </p>
-      ) : null}
+      {kind === "group_explicit" || kind === "manual_allocation"
+        ? sourceExecutionField()
+        : null}
 
       {kind === "manual_allocation" ? (
         <fieldset>
-          <legend>Explicit allocation quantities</legend>
+          <legend>How much belongs to this strategy</legend>
           <p className="muted">
             {selectedExecution === undefined
               ? "Choose a source execution to edit its allocation."
               : `${selectedExecution.instrument.symbol} source quantity ${selectedExecution.quantity}, source cash ${selectedExecution.netCash}`}
           </p>
-          <p>
-            <label>
-              Allocated quantity{" "}
-              <input
-                aria-label="Allocated quantity"
-                value={allocQuantity}
-                onChange={(event) => setAllocQuantity(event.target.value)}
-              />
-            </label>
-          </p>
-          <p>
-            <label>
-              Allocated cash{" "}
-              <input
-                aria-label="Allocated cash"
-                value={allocCash}
-                onChange={(event) => setAllocCash(event.target.value)}
-              />
-            </label>
-          </p>
+          {textField({
+            label: "Allocated quantity",
+            value: allocQuantity,
+            numeric: true,
+            onChange: setAllocQuantity,
+          })}
+          {textField({
+            label: "Allocated cash",
+            value: allocCash,
+            numeric: true,
+            onChange: setAllocCash,
+          })}
         </fieldset>
       ) : null}
 
       {kind === "group_merge" ? (
         <fieldset>
           <legend>Merge strategies</legend>
-          <p>
-            <label>
-              Surviving strategy{" "}
-              <select
-                aria-label="Surviving strategy"
-                value={chosenId}
-                onChange={(event) => setChosenId(event.target.value)}
-              >
-                <option value="">Choose the survivor</option>
-                {strategies.map((strategy) => (
-                  <option key={strategy.id} value={strategy.id}>
-                    {strategy.description}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </p>
+          {selectField({
+            label: "Surviving strategy",
+            value: chosenId,
+            placeholder: "Choose the survivor",
+            choices: strategyChoices,
+            onChange: setChosenId,
+          })}
           {strategies.map((strategy) => (
             <label key={strategy.id} className="check-row">
               <input
                 type="checkbox"
                 checked={mergedIds.includes(strategy.id)}
-                onChange={() => toggle(mergedIds, setMergedIds, strategy.id)}
+                onChange={() => toggleMerged(strategy.id)}
               />
               {strategy.description} · qty{" "}
               {strategy.positions.map((entry) => entry.quantity).join("/") ||
@@ -567,70 +564,42 @@ export function DecisionEditor({
 
       {kind === "lifecycle" ? (
         <>
-          <p>
-            <label>
-              Lifecycle event{" "}
-              <select
-                aria-label="Lifecycle event"
-                value={lifecycleEvent}
-                onChange={(event) =>
-                  setLifecycleEvent(event.target.value as typeof lifecycleEvent)
-                }
-              >
-                <option value="assignment">Assignment</option>
-                <option value="exercise">Exercise</option>
-                <option value="expiry">Expiry</option>
-                <option value="roll">Roll</option>
-              </select>
-            </label>
-          </p>
-          <p>
-            <label>
-              Source execution{" "}
-              <select
-                aria-label="Source execution"
-                value={sourceKey}
-                onChange={(event) => setSourceKey(event.target.value)}
-              >
-                <option value="">Select a source execution</option>
-                {executions.map((execution) => (
-                  <option key={execution.key} value={execution.key}>
-                    {execution.instrument.symbol} {execution.date}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </p>
-          <p>
-            <label>
-              Target execution{" "}
-              <select
-                aria-label="Target execution"
-                value={targetKey}
-                onChange={(event) => setTargetKey(event.target.value)}
-              >
-                <option value="">Select a target execution</option>
-                {executions.map((execution) => (
-                  <option key={execution.key} value={execution.key}>
-                    {execution.instrument.symbol} {execution.date}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </p>
+          {selectField({
+            label: "Lifecycle event",
+            value: lifecycleEvent,
+            choices: LIFECYCLE_EVENTS.map((value) => ({
+              value,
+              label: enumLabel(value),
+            })),
+            onChange: (value) => setLifecycleEvent(value as LifecycleEvent),
+          })}
+          {selectField({
+            label: "Source execution",
+            value: sourceKey,
+            placeholder: "Select a source execution",
+            choices: executionChoices(false),
+            onChange: setSourceKey,
+          })}
+          {selectField({
+            label: "Target execution",
+            value: targetKey,
+            placeholder: "Select a target execution",
+            choices: executionChoices(false),
+            onChange: setTargetKey,
+          })}
         </>
       ) : null}
 
       {preview !== null ? (
         <div className="preview" data-testid="decision-preview">
-          <h4>Confirm this decision</h4>
+          <h4>Confirm this change</h4>
           <p>{preview.summary}</p>
           <button
             type="button"
             disabled={submitting}
             onClick={() => void submit(preview)}
           >
-            Confirm decision
+            Confirm change
           </button>
           <button
             type="button"
@@ -656,21 +625,39 @@ export function DecisionEditor({
 
       {result !== null ? (
         <p data-testid="decision-result" role="status">
-          Sequence {result.sequence} · {result.kind} recorded
+          Saved · {decisionKindLabel(result.kind)} · decision #{result.sequence}
         </p>
       ) : null}
 
       {preview === null ? (
         kindDef.consequential ? (
           <button type="button" disabled={submitting} onClick={onPreview}>
-            Preview decision
+            Preview change
           </button>
         ) : (
           <button type="button" disabled={submitting} onClick={onRecord}>
-            Record decision
+            {kindDef.saveLabel}
           </button>
         )
       ) : null}
+
+      <details data-testid="candidates" className="candidates">
+        <summary>Technical details</summary>
+        <p className="field-hint">
+          Strategies currently loaded for the pickers above, with their
+          remaining quantities.
+        </p>
+        <ul>
+          {strategies.map((strategy) => (
+            <li key={strategy.id}>
+              {strategy.description} · {strategy.currency} ·{" "}
+              {enumLabel(strategy.status)} · qty{" "}
+              {strategy.positions.map((entry) => entry.quantity).join("/") ||
+                "0"}
+            </li>
+          ))}
+        </ul>
+      </details>
     </section>
   );
 }

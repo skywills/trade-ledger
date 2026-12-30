@@ -70,7 +70,21 @@ export const ComparisonSchema = z.object({
 export const ComparisonSummarySchema = ComparisonSchema.pick({
   before: true,
   after: true,
-}).extend({ changedExecutions: z.number().int().nonnegative() });
+}).extend({
+  changedExecutions: z.number().int().nonnegative(),
+  /**
+   * `changedExecutions` split by what changed: `added`/`removed` fills, and
+   * existing fills whose values were `revised`, whose strategy/lifecycle
+   * `allocation` changed, or whose source `evidence` rows changed.
+   */
+  breakdown: z.object({
+    added: z.number().int().nonnegative(),
+    removed: z.number().int().nonnegative(),
+    revised: z.number().int().nonnegative(),
+    allocation: z.number().int().nonnegative(),
+    evidence: z.number().int().nonnegative(),
+  }),
+});
 export type ComparisonSummary = z.infer<typeof ComparisonSummarySchema>;
 export type Comparison = z.infer<typeof ComparisonSchema>;
 export type BuildGroup = z.infer<typeof Summary>;

@@ -3,11 +3,17 @@ import type Database from "better-sqlite3";
 import type {
   Execution,
   Id,
+  Instrument,
   Issue,
   LedgerSnapshot,
 } from "../../shared/domain.js";
 import { AppError } from "../../shared/errors.js";
 import { ensureAccount } from "./accounts.js";
+import {
+  type CashEntryRecord,
+  insertCashEntries,
+  readCashEntries,
+} from "./cash-entries.js";
 import { type Store, write } from "./database.js";
 
 export interface LedgerImportRef {
@@ -34,9 +40,11 @@ export interface LedgerBuildDraft {
     reportedPnl: string | null;
   }>;
   issues: Issue[];
+  /** Cash-ledger entries; each names the import row it was read from. */
+  cash?: CashEntryRecord[];
 }
 
-interface RevisionRow {
+export interface RevisionRow {
   id: string;
   logical_transaction_key: string;
   revision_number: number;
@@ -59,7 +67,7 @@ interface RevisionRow {
   codes_json: string | null;
 }
 
-interface SourceRow {
+export interface SourceRow {
   import_id: string;
   row_number: number;
 }
@@ -93,7 +101,7 @@ export function manifestHash(
 ): string {
   const manifest = {
     // Changes to derived ledger evidence require a full rebuild of retained imports.
-    normalizationRevision: "contract-lifecycle-v7-account-scoped-options",
+    normalizationRevision: "contract-lifecycle-v8-cash-ledger",
     parserVersion,
     decisionWatermark,
     imports: [...imports]
@@ -224,11 +232,15 @@ export async function persistLedgerBuild(
       );
     }
 
+    insertCashEntries(store.db, ledgerId, draft.cash ?? []);
     return ledgerId;
   });
 }
 
-function executionFromRow(row: RevisionRow, sources: SourceRow[]): Execution {
+export function executionFromRow(
+  row: RevisionRow,
+  sources: SourceRow[],
+): Execution {
   const rawDateTime = row.original_datetime ?? "";
   return {
     key: row.logical_transaction_key,
@@ -257,6 +269,52 @@ function executionFromRow(row: RevisionRow, sources: SourceRow[]): Execution {
   };
 }
 
+export const REVISION_COLUMNS = "r.*, a.broker_account_id AS broker_account";
+
+/** Only the newest revision of each logical chain, and only when active. */
+export const ACTIVE_HEAD = `r.revision_state = 'active'
+         AND r.revision_number = (
+           SELECT MAX(head.revision_number) FROM transaction_revisions head
+           WHERE head.ledger_build_id = r.ledger_build_id
+             AND head.logical_transaction_key = r.logical_transaction_key
+         )`;
+
+interface RevisionSourceRow extends SourceRow {
+  revision_id: string;
+}
+
+/**
+ * Source rows for many revisions in one query, grouped by revision id. With
+ * no `revisionIds` every source of the ledger generation is read, which is
+ * still a single statement however many executions the ledger holds.
+ */
+export function readSources(
+  db: Database.Database,
+  ledgerId: Id,
+  revisionIds?: readonly string[],
+): Map<string, SourceRow[]> {
+  const rows = db
+    .prepare(
+      `SELECT s.revision_id, i.import_id, i.row_number
+       FROM transaction_sources s
+       JOIN import_rows i ON i.id = s.import_row_id
+       WHERE s.ledger_build_id = ?
+         ${revisionIds ? "AND s.revision_id IN (SELECT value FROM json_each(?))" : ""}
+       ORDER BY s.revision_id, i.import_id, i.row_number`,
+    )
+    .all(
+      ledgerId,
+      ...(revisionIds ? [JSON.stringify(revisionIds)] : []),
+    ) as RevisionSourceRow[];
+  const byRevision = new Map<string, SourceRow[]>();
+  for (const row of rows) {
+    const sources = byRevision.get(row.revision_id);
+    if (sources === undefined) byRevision.set(row.revision_id, [row]);
+    else sources.push(row);
+  }
+  return byRevision;
+}
+
 /** Read the same active revision heads for a whole ledger or just the connection evidence. */
 export function readExecutions(
   db: Database.Database,
@@ -266,36 +324,42 @@ export function readExecutions(
   if (keys?.size === 0) return [];
   const revisionRows = db
     .prepare(
-      `SELECT r.*, a.broker_account_id AS broker_account
+      `SELECT ${REVISION_COLUMNS}
        FROM transaction_revisions r
        JOIN accounts a ON a.id = r.account_id
        WHERE r.ledger_build_id = ?
          ${keys ? "AND r.logical_transaction_key IN (SELECT value FROM json_each(?))" : ""}
-         AND r.revision_state = 'active'
-         AND r.revision_number = (
-           SELECT MAX(head.revision_number) FROM transaction_revisions head
-           WHERE head.ledger_build_id = r.ledger_build_id
-             AND head.logical_transaction_key = r.logical_transaction_key
-         )
+         AND ${ACTIVE_HEAD}
        ORDER BY r.logical_transaction_key`,
     )
     .all(
       ledgerId,
       ...(keys ? [JSON.stringify([...keys])] : []),
     ) as RevisionRow[];
-  const sourcesStatement = db.prepare(
-    `SELECT i.import_id, i.row_number
-     FROM transaction_sources s
-     JOIN import_rows i ON i.id = s.import_row_id
-     WHERE s.ledger_build_id = ? AND s.revision_id = ?
-     ORDER BY i.import_id, i.row_number`,
+  const sources = readSources(
+    db,
+    ledgerId,
+    keys ? revisionRows.map((row) => row.id) : undefined,
   );
-
   return revisionRows.map((row) =>
-    executionFromRow(
-      row,
-      sourcesStatement.all(ledgerId, row.id) as SourceRow[],
-    ),
+    executionFromRow(row, sources.get(row.id) ?? []),
+  );
+}
+
+/** Instrument of every active execution, keyed by logical transaction key. */
+export function readExecutionInstruments(
+  db: Database.Database,
+  ledgerId: Id,
+): Map<string, Instrument> {
+  const rows = db
+    .prepare(
+      `SELECT r.logical_transaction_key AS key, r.instrument_json
+       FROM transaction_revisions r
+       WHERE r.ledger_build_id = ? AND ${ACTIVE_HEAD}`,
+    )
+    .all(ledgerId) as Array<{ key: string; instrument_json: string }>;
+  return new Map(
+    rows.map((row) => [row.key, JSON.parse(row.instrument_json) as Instrument]),
   );
 }
 
@@ -370,5 +434,6 @@ export function loadLedgerSnapshot(
     lots,
     issues,
     conflicts: conflicts.count,
+    cash: readCashEntries(db, ledgerId),
   };
 }

@@ -23,6 +23,7 @@ import {
   connectionSections,
   runConnectionBatch,
 } from "../../src/web/lifecycles/connection-batch.js";
+import { recommendedPositions } from "../../src/web/lifecycles/connection-queue.js";
 import { LifecycleIssues } from "../../src/web/lifecycles/LifecycleIssues.js";
 import {
   MembershipEditor,
@@ -184,7 +185,7 @@ it("splits short contracts with signed quantities and holds back a fractional cl
   expect(view.html()).toContain("positive whole number");
   view.change("input", 0, "1");
   view.click("Preview attachment");
-  expect(view.html()).toContain("partial · 1 contracts · cash -30 USD");
+  expect(view.html()).toContain("partial · 1 contract · cash -30 USD");
   expect(
     view
       .html()
@@ -363,6 +364,46 @@ it("refreshes after a stale recommendation and cancels observation on close", as
   expect(onDismiss).toHaveBeenCalledWith(true);
   view.dispose();
   expect(vi.mocked(applyRecommended).mock.calls[0]?.[4]?.aborted).toBe(true);
+});
+it("shows the total impact of apply-all and applies each position only after confirmation", async () => {
+  const { data: plain, target } = setup();
+  const data = {
+    ...plain,
+    lifecycles: {
+      ...plain.lifecycles,
+      suggestions: plain.lifecycles.suggestions.map((s) => ({
+        ...s,
+        plan: {
+          action: "connect" as const,
+          reason: "COVERED" as const,
+          lifecycleId: target,
+        },
+      })),
+    },
+  };
+  const positions = recommendedPositions(connectionSections(data), data).ready;
+  expect(positions).toHaveLength(1);
+  const onDismiss = vi.fn();
+  vi.mocked(applyRecommended).mockResolvedValue(data);
+  const view = panel(() =>
+    ApplyRecommendedDialog({ data, positions, onDismiss }),
+  );
+  expect(view.html()).toContain("Apply all recommended: connect 1");
+  expect(view.html()).toContain(
+    "This saves 1 decision across 1 underlying: 1 connection connected, 0 kept separate.",
+  );
+  expect(view.html()).toContain(`XYZ · ${positions[0]?.title}`);
+  expect(applyRecommended).not.toHaveBeenCalled();
+  view.click("Confirm");
+  await settle();
+  expect(applyRecommended).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(applyRecommended).mock.calls[0]?.[1].lifecycleId).toBe(
+    target,
+  );
+  expect(view.html()).toContain("The trade history is updated.");
+  view.click("Done");
+  expect(onDismiss).toHaveBeenCalledWith(true);
+  view.dispose();
 });
 it("saves trimmed, unique review tags and keeps a scoped draft after a failed save", async () => {
   const journal = snapshot();

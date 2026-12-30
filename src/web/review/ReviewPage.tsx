@@ -1,5 +1,5 @@
 import { Decimal } from "decimal.js";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { JournalEnvelope, ReviewEnvelope, useJson } from "../api.js";
 import {
   BuildBadge,
@@ -10,9 +10,11 @@ import {
   TableScroll,
 } from "../components.js";
 import { QualityPanel } from "../insights/Quality.js";
+import { enumLabel } from "../labels.js";
 import { LifecycleListSchema } from "../lifecycles/api.js";
 import {
   ConnectionQueue,
+  useConnectionQueueView,
   useConnectionSelection,
 } from "../lifecycles/ConnectionQueue.js";
 import { connectionGroups, reviewLabel } from "../lifecycles/connections.js";
@@ -20,6 +22,8 @@ import { Link, useQuery } from "../navigation.js";
 import { AskAgent, PastAnalyses } from "./AgentReview.js";
 import { DecisionEditor } from "./DecisionEditor.js";
 import { DecisionHistory } from "./DecisionHistory.js";
+import { SpreadSuggestions } from "./SpreadSuggestions.js";
+import { SPREAD_CANDIDATE } from "./spread-api.js";
 
 /** Review queue plus the manual reconciliation editor and revision history. */
 export function ReviewPage() {
@@ -38,12 +42,18 @@ export function ReviewPage() {
 
 function ReviewQueue() {
   const selection = useConnectionSelection();
+  // The queue is this page's primary content, so it starts open (stepped).
+  const queueView = useConnectionQueueView(true);
   const query = useQuery();
   const page = pageNumber(query.get("page"));
+  // Spread suggestions have their own section, so the server leaves them out
+  // of this list and of its total and page count.
   const remote = useJson(
-    `/api/review?pageSize=100&page=${page}`,
+    `/api/review?excludeCode=${SPREAD_CANDIDATE}&pageSize=100&page=${page}`,
     ReviewEnvelope,
   );
+  // Null until the suggestions have loaded; never assumed to be zero.
+  const [spreadCount, setSpreadCount] = useState<number | null>(null);
   function pageHref(next: number) {
     const params = new URLSearchParams(query);
     params.set("page", String(next));
@@ -72,7 +82,8 @@ function ReviewQueue() {
     );
   }, [currentConnections]);
   const remainingIssues = (remote.data?.items ?? []).filter(
-    (issue) => !connectionIssueKeys.has(issue.key),
+    (issue) =>
+      issue.code !== SPREAD_CANDIDATE && !connectionIssueKeys.has(issue.key),
   );
 
   return (
@@ -85,6 +96,7 @@ function ReviewQueue() {
       {currentConnections && (
         <ConnectionQueue
           selection={selection}
+          view={queueView}
           data={currentConnections}
           onChanged={() => {
             connections.reload();
@@ -92,6 +104,15 @@ function ReviewQueue() {
           }}
         />
       )}
+      <SpreadSuggestions
+        reloadKey={remote.data?.buildId}
+        onCount={setSpreadCount}
+        onChanged={() => {
+          remote.reload();
+          connections.reload();
+          journal.reload();
+        }}
+      />
       {remote.status === "loading" ||
       (remote.status === "ready" && remote.data?.page !== page) ? (
         <Loading label="Loading review items…" />
@@ -123,13 +144,13 @@ function ReviewQueue() {
                           <span aria-hidden="true">
                             {issue.severity === "error" ? "✕" : "⚠"}
                           </span>
-                          {issue.severity}
+                          {enumLabel(issue.severity)}
                         </span>
                       </td>
                       <td>
                         {issue.code === "PENDING_CALL_ATTACHMENT"
                           ? reviewLabel([issue.code])
-                          : issue.code}
+                          : enumLabel(issue.code)}
                         {(issue.code === "EVENT_CASH_UNRESOLVED" ||
                           issue.code.startsWith("cash_settlement_")) && (
                           <p>{reviewLabel([issue.code])}</p>
@@ -237,7 +258,12 @@ function ReviewQueue() {
             !remote.data.items.length && <p>No review items on this page.</p>}
           {remote.data?.buildId && remote.data.total === 0 ? (
             <p className="empty-state">
-              No review issues in the active build. Nothing needs attention.
+              No review issues in the active build.
+              {spreadCount === 0
+                ? " Nothing needs attention."
+                : spreadCount === null
+                  ? ""
+                  : " The possible spreads above are optional suggestions."}
             </p>
           ) : null}
           {remote.data?.items.some((item) => item.issueKeys.length > 0) && (

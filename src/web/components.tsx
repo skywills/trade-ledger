@@ -1,5 +1,11 @@
-import type { ReactNode } from "react";
+import { Component, type ReactNode } from "react";
+import {
+  formatMoney,
+  formatMoneyDelta,
+  hasHiddenPrecision,
+} from "../shared/money.js";
 import { Link } from "./navigation.js";
+import { formatInstant } from "./timestamps.js";
 
 /** Small shared presentational primitives driven by server buildId/stale. */
 
@@ -55,11 +61,17 @@ export function BuildBadge({
   }
   return (
     <p className="build-badge">
-      <span data-testid="build-id">Build {buildId.slice(0, 8)}</span>
+      <span
+        data-testid="build-id"
+        title={`Build ${buildId}: the saved snapshot of your imports and decisions that this page was calculated from.`}
+      >
+        Build {buildId.slice(0, 8)}
+      </span>
       {stale ? (
         <span data-testid="build-stale" role="status">
           {" "}
-          · stale: inputs changed since this build
+          · stale: inputs changed since this build.{" "}
+          <a href="/maintenance#rebuild">Rebuild to refresh</a>
         </span>
       ) : null}
     </p>
@@ -121,4 +133,113 @@ export function PageLinks({
       {page < pages && <Link to={href(page + 1)}>Next</Link>}
     </nav>
   );
+}
+
+/**
+ * A display-rounded, grouped amount. When rounding hides source digits the
+ * exact value stays available: always as a hover `title`, and with
+ * `showExact` as a small secondary line for keyboard and touch users.
+ * `delta` renders a change with an explicit `+` for increases.
+ */
+export function Money({
+  value,
+  currency,
+  delta = false,
+  showExact = false,
+}: {
+  value: string | null;
+  currency: string;
+  delta?: boolean;
+  showExact?: boolean;
+}) {
+  const text = (delta ? formatMoneyDelta : formatMoney)(value, currency);
+  if (value === null || !hasHiddenPrecision(value, currency)) return text;
+  return (
+    <>
+      <span title={`Exact: ${value}`}>{text}</span>
+      {showExact ? (
+        <small className="money-exact" data-testid="money-exact">
+          Exact {value}
+        </small>
+      ) : null}
+    </>
+  );
+}
+
+/** A readable local time; the exact value stays in `dateTime` and on hover. */
+export function Timestamp({ value }: { value: string }) {
+  return (
+    <time dateTime={value} title={value}>
+      {formatInstant(value)}
+    </time>
+  );
+}
+
+/** Plain-language replacement for a page that failed to render. */
+export function ErrorFallback({ error }: { error: Error }) {
+  return (
+    <div className="error-panel error-fallback" role="alert">
+      <h2>Something went wrong</h2>
+      <p>
+        This page could not be displayed because of an unexpected error. Your
+        saved journal data is not affected.
+      </p>
+      <pre className="error-detail">{error.message || String(error)}</pre>
+      <p className="action-row">
+        <button type="button" onClick={() => window.location.reload()}>
+          Reload
+        </button>{" "}
+        <a href="/">Go to home</a>
+      </p>
+    </div>
+  );
+}
+
+interface ErrorBoundaryProps {
+  children: ReactNode;
+  /** Changing this value (e.g. the current address) clears a caught error. */
+  resetKey?: string;
+}
+
+interface ErrorBoundaryState {
+  error: Error | null;
+  resetKey: string | undefined;
+}
+
+/**
+ * Contains a render error to the wrapped subtree so the rest of the app stays
+ * usable. Navigating away (a new `resetKey`) clears the error.
+ */
+export class ErrorBoundary extends Component<
+  ErrorBoundaryProps,
+  ErrorBoundaryState
+> {
+  override state: ErrorBoundaryState = {
+    error: null,
+    resetKey: this.props.resetKey,
+  };
+
+  static getDerivedStateFromError(thrown: unknown): { error: Error } {
+    return {
+      error: thrown instanceof Error ? thrown : new Error(String(thrown)),
+    };
+  }
+
+  static getDerivedStateFromProps(
+    props: Pick<ErrorBoundaryProps, "resetKey">,
+    state: ErrorBoundaryState,
+  ): ErrorBoundaryState | null {
+    return props.resetKey === state.resetKey
+      ? null
+      : { error: null, resetKey: props.resetKey };
+  }
+
+  override render(): ReactNode {
+    const { error } = this.state;
+    return error === null ? (
+      this.props.children
+    ) : (
+      <ErrorFallback error={error} />
+    );
+  }
 }

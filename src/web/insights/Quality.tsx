@@ -5,38 +5,75 @@ import {
   QualitySchema,
   type ReconciliationFinding,
 } from "../../shared/insights.js";
+import { formatCount } from "../../shared/money.js";
 import { useJson } from "../api.js";
 import { ErrorPanel, Loading } from "../components.js";
+import { assetClassLabel, enumLabel } from "../labels.js";
 import { Verify } from "../maintenance/BackupsPanel.js";
 import { Link } from "../navigation.js";
 import { AgentDraft } from "./AgentDraft.js";
 import { Sources } from "./Evidence.js";
 
+/** Rows revealed per step, so a long journal never renders thousands at once. */
+const FINDINGS_STEP = 25;
+
+/** A list shown one step at a time with a count of what remains. */
+function SteppedList<T>({
+  items,
+  noun,
+  itemKey = (item) => JSON.stringify(item),
+  render,
+}: {
+  items: T[];
+  noun: string;
+  itemKey?: (item: T, index: number) => string;
+  render: (item: T) => ReactNode;
+}) {
+  const [limit, setLimit] = useState(FINDINGS_STEP);
+  const remaining = items.length - limit;
+  return (
+    <>
+      <ul>
+        {items.slice(0, limit).map((item, index) => (
+          <li key={itemKey(item, index)}>{render(item)}</li>
+        ))}
+      </ul>
+      {remaining > 0 && (
+        <p>
+          <span className="muted">
+            Showing {formatCount(limit)} of {formatCount(items.length)} {noun}.
+          </span>{" "}
+          <button
+            type="button"
+            onClick={() => setLimit((n) => n + FINDINGS_STEP)}
+          >
+            Show {Math.min(FINDINGS_STEP, remaining)} more
+          </button>
+        </p>
+      )}
+    </>
+  );
+}
+
 function Findings<T>({
   title,
+  help,
   items,
   render,
 }: {
   title: string;
+  /** Plain-language explanation of the heading's terms. */
+  help?: string;
   items: T[];
   render: (item: T) => ReactNode;
 }) {
-  const [limit, setLimit] = useState(25);
   return (
     <details>
       <summary>
-        {title} ({items.length})
+        {title} ({formatCount(items.length)})
       </summary>
-      <ul>
-        {items.slice(0, limit).map((item) => (
-          <li key={JSON.stringify(item)}>{render(item)}</li>
-        ))}
-      </ul>
-      {items.length > limit && (
-        <button type="button" onClick={() => setLimit(limit + 25)}>
-          Show more
-        </button>
-      )}
+      {help && <p className="muted">{help}</p>}
+      <SteppedList items={items} noun="rows" render={render} />
     </details>
   );
 }
@@ -101,19 +138,24 @@ export function Reconciliation({
                 </p>
               ))}
               <details>
-                <summary>Allocated fills ({f.slices.length})</summary>
+                <summary>
+                  Allocated fills ({formatCount(f.slices.length)})
+                </summary>
                 <p>
                   Compare the quantities and allocated cash with the broker
                   rows. For futures, reconstruction uses proceeds, commission
                   and taxes.
                 </p>
-                <ul>
-                  {f.slices.map((s, i) => (
-                    <li key={JSON.stringify([i, s.executionKey])}>
+                <SteppedList
+                  items={f.slices}
+                  noun="fills"
+                  itemKey={(s, i) => JSON.stringify([i, s.executionKey])}
+                  render={(s) => (
+                    <>
                       {s.split === null
                         ? "Execution unavailable"
-                        : `${s.date} · ${s.account} · ${s.symbol} · ${s.assetClass} · ${s.event}`}{" "}
-                      · {s.role} {s.quantity} · Net cash {s.netCash}{" "}
+                        : `${s.date} · ${s.account} · ${s.symbol} · ${assetClassLabel(s.assetClass ?? "Unknown")} · ${enumLabel(s.event ?? "unknown")}`}{" "}
+                      · {enumLabel(s.role)} {s.quantity} · Net cash {s.netCash}{" "}
                       {f.currency} {s.split && <strong>Split fill</strong>}{" "}
                       <Sources rows={s.sources} />
                       {s.basisCheck && (
@@ -127,9 +169,9 @@ export function Reconciliation({
                           .
                         </p>
                       )}
-                    </li>
-                  ))}
-                </ul>
+                    </>
+                  )}
+                />
               </details>
             </>
           )}
@@ -163,10 +205,11 @@ function Results() {
       <Reconciliation items={data.reconciliations} buildId={data.buildId} />
       <Findings
         title="Build issues and quarantines"
+        help="A quarantined row is an import row the journal could not read or trust, so it is set aside and left out of results until the import is corrected."
         items={data.issues}
         render={(i) => (
           <>
-            {i.code} <Sources rows={i.sources} />
+            {enumLabel(i.code)} <Sources rows={i.sources} />
           </>
         )}
       />
@@ -175,7 +218,7 @@ function Results() {
         items={data.allocations}
         render={(l) => (
           <>
-            {l.reason} ·{" "}
+            {enumLabel(l.reason)} ·{" "}
             <Link
               to={`/lifecycles/${encodeURIComponent(l.id)}?expectedBuildId=${data.buildId}`}
             >

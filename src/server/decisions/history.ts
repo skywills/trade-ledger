@@ -35,6 +35,7 @@ function references(decision: Decision) {
   switch (decision.kind) {
     case "notes":
     case "stop_loss":
+    case "strategy_tags":
     case "manual_allocation":
     case "group_explicit":
       add(strategy, p.strategyId);

@@ -8,6 +8,7 @@ import {
   useJson,
 } from "../api.js";
 import { ErrorPanel, Loading, PageLinks, pageNumber } from "../components.js";
+import { enumLabel } from "../labels.js";
 import { Link, navigate, useQuery } from "../navigation.js";
 import { useDefaultModel } from "../useDefaultModel.js";
 import { ProposalList } from "./ProposalList.js";
@@ -163,7 +164,7 @@ export function PastAnalyses() {
               aria-expanded={openId === r.id}
               onClick={() => setOpenId(openId === r.id ? null : r.id)}
             >
-              {new Date(r.createdAt).toLocaleString()} · {r.status} ·{" "}
+              {new Date(r.createdAt).toLocaleString()} · {enumLabel(r.status)} ·{" "}
               {r.pendingProposals} pending
             </button>
             {r.threadId !== null ? (

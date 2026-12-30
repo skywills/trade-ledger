@@ -101,6 +101,11 @@ describe("import preview, original storage, and commit", () => {
 
       expect(p.hash).toBe(createHash("sha256").update(bytes).digest("hex"));
       expect(p.capabilities).toContain("layout:header-first");
+      expect(p.accounts.length).toBeGreaterThan(0);
+      expect(p.activity).toEqual({
+        from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      });
       expect(p.counts).toEqual({
         total: 3,
         executions: 1,

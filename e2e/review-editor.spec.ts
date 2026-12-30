@@ -90,29 +90,29 @@ async function mockEditor(
   return posted;
 }
 
-test("double-clicking Record decision records exactly one decision", async ({
+test("double-clicking Save note records exactly one decision", async ({
   page,
 }) => {
   const posted = await mockEditor(page);
   await page.goto("/review");
   await page.getByLabel("Notes").fill("one note");
-  const record = page.getByRole("button", { name: "Record decision" });
+  const record = page.getByRole("button", { name: "Save note" });
   await record.dblclick();
   await expect(record).toBeDisabled();
-  await expect(page.getByTestId("decision-result")).toContainText("Sequence 1");
+  await expect(page.getByTestId("decision-result")).toContainText("decision #1");
   expect(posted).toHaveLength(1);
 });
 
-test("double-clicking Confirm decision records exactly one decision", async ({
+test("double-clicking Confirm change records exactly one decision", async ({
   page,
 }) => {
   const posted = await mockEditor(page);
   await page.goto("/review");
-  await page.getByLabel("Decision kind").selectOption("import_exclusion");
+  await page.getByLabel("What do you want to do?").selectOption("import_exclusion");
   await page.getByLabel("Import").selectOption({ label: "spread.csv" });
-  await page.getByRole("button", { name: "Preview decision" }).click();
-  await page.getByRole("button", { name: "Confirm decision" }).dblclick();
-  await expect(page.getByTestId("decision-result")).toContainText("Sequence 1");
+  await page.getByRole("button", { name: "Preview change" }).click();
+  await page.getByRole("button", { name: "Confirm change" }).dblclick();
+  await expect(page.getByTestId("decision-result")).toContainText("decision #1");
   expect(posted).toHaveLength(1);
 });
 
@@ -140,13 +140,13 @@ test("retrying the same payload after a failure reuses its client request id", a
   });
   await page.goto("/review");
   await page.getByLabel("Notes").fill("retry me");
-  const record = page.getByRole("button", { name: "Record decision" });
+  const record = page.getByRole("button", { name: "Save note" });
   await record.click();
   await expect(page.getByTestId("error-summary")).toContainText(
     "temporary failure",
   );
   await record.click();
-  await expect(page.getByTestId("decision-result")).toContainText("Sequence 1");
+  await expect(page.getByTestId("decision-result")).toContainText("decision #1");
   expect(posted).toHaveLength(2);
   expect(posted[1]?.clientRequestId).toBe(posted[0]?.clientRequestId);
 
@@ -166,7 +166,7 @@ test("a failed transactions fetch shows an error instead of empty pickers", asyn
     page.getByRole("alert").filter({ hasText: "Failed to load review data." }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Record decision" }),
+    page.getByRole("button", { name: "Save note" }),
   ).toHaveCount(0);
 });
 
@@ -432,16 +432,16 @@ test("editing a previewed exclusion requires reviewing the changed file", async 
     }),
   );
   await page.goto("/review");
-  await page.getByLabel("Decision kind").selectOption("import_exclusion");
+  await page.getByLabel("What do you want to do?").selectOption("import_exclusion");
   await page.getByLabel("Import", { exact: true }).selectOption("import-one");
-  await page.getByRole("button", { name: "Preview decision" }).click();
+  await page.getByRole("button", { name: "Preview change" }).click();
   await page.getByLabel("Import", { exact: true }).selectOption("import-two");
   await expect(
-    page.getByRole("button", { name: "Confirm decision" }),
+    page.getByRole("button", { name: "Confirm change" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Preview decision" }).click();
+  await page.getByRole("button", { name: "Preview change" }).click();
   await expect(page.getByTestId("decision-preview")).toContainText("other.csv");
-  await page.getByRole("button", { name: "Confirm decision" }).click();
+  await page.getByRole("button", { name: "Confirm change" }).click();
   await expect
     .poll(() => posted[0])
     .toMatchObject({ payload: { importId: "import-two" } });
@@ -468,11 +468,11 @@ test("refreshing changed picker pages invalidates an exclusion preview", async (
     return route.fulfill({ json: { ...envelope(items, total), page: n } });
   });
   await page.goto("/review");
-  await page.getByLabel("Decision kind").selectOption("import_exclusion");
+  await page.getByLabel("What do you want to do?").selectOption("import_exclusion");
   const more = page.getByRole("button", { name: "Load more imports" });
   await more.click();
   await page.getByLabel("Import", { exact: true }).selectOption("file-110");
-  await page.getByRole("button", { name: "Preview decision" }).click();
+  await page.getByRole("button", { name: "Preview change" }).click();
   await expect(page.getByTestId("decision-preview")).toContainText(
     "file-110.csv",
   );
@@ -480,9 +480,9 @@ test("refreshing changed picker pages invalidates an exclusion preview", async (
   await more.click();
   await expect(page.getByLabel("Import", { exact: true })).toHaveValue("");
   await expect(
-    page.getByRole("button", { name: "Confirm decision" }),
+    page.getByRole("button", { name: "Confirm change" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Preview decision" }).click();
+  await page.getByRole("button", { name: "Preview change" }).click();
   await expect(page.getByTestId("error-summary")).toContainText(
     "Select an import",
   );
@@ -541,7 +541,7 @@ test("review paging preserves the issue source and older analysis page", async (
   await expect(page.getByText("Loading review items…")).toBeVisible();
   await expect(page.getByTestId("ask-agent")).toHaveCount(0);
   showPageTwo();
-  const issue = page.getByRole("row").filter({ hasText: "LATER_ISSUE" });
+  const issue = page.getByRole("row").filter({ hasText: "Later issue" });
   const source = issue.getByRole("link", { name: "101" });
   await expect(source).toHaveAttribute(
     "href",
@@ -613,11 +613,11 @@ test("a later execution, changed allocation quantity and changed target require 
     return route.fulfill({ json: { ...envelope(items, 110), page: n } });
   });
   await page.goto("/review");
-  await page.getByLabel("Decision kind").selectOption("manual_allocation");
+  await page.getByLabel("What do you want to do?").selectOption("manual_allocation");
   await page.getByRole("button", { name: "Load more executions" }).click();
   await page.getByLabel("Source execution").selectOption("fill-110");
-  const preview = page.getByRole("button", { name: "Preview decision" });
-  const confirm = page.getByRole("button", { name: "Confirm decision" });
+  const preview = page.getByRole("button", { name: "Preview change" });
+  const confirm = page.getByRole("button", { name: "Confirm change" });
   await preview.click();
   await page.getByLabel("Allocated quantity").fill("1");
   await expect(confirm).toHaveCount(0);

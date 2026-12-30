@@ -34,3 +34,21 @@ it("keeps leap days, tiny losses, unknown amounts and flat days distinct in buil
 });
 it("explains an empty calendar", () =>
   expect(calendar([])).toContain("No closes"));
+it("prints a compact amount and trade count in each cell, not only a sign", () => {
+  const html = calendar(["1234.5", "-85.4", null, "0", "20"]);
+  expect(html).toContain(">+1.2k<");
+  expect(html).toContain(">−85<");
+  expect(html).toContain(">?<");
+  expect(html).toMatch(/1<span class="day-count-word"> trade<\/span>/);
+});
+it("totals the month and counts its closes", () => {
+  const html = calendar(["1234.5", "-85.4", null, "0", "20"]);
+  expect(html).toContain("+1,169.10");
+  expect(html).toContain("5 trades closed on 5 days");
+  expect(html).toContain("1 without P&amp;L");
+});
+it("explains emphasis without naming a shade", () => {
+  const html = calendar(["10", "-0.001"]);
+  expect(html).not.toMatch(/darker/i);
+  expect(html).toContain("Stronger colour = larger day");
+});

@@ -1,5 +1,11 @@
 import { buildExecutionTable, executionRow } from "../test/fixtures/scenarios.js";
-import { expect, test, type APIRequestContext } from "./fixtures.js";
+import { expect, test, type APIRequestContext, type Page } from "./fixtures.js";
+
+// The queue is a collapsed summary; choosing an underlying opens it on that one.
+async function openConnections(page: Page, symbol: string) {
+  await page.getByRole("button", { name: new RegExp(`^Review ${symbol}: `) }).click();
+  return page.getByRole("region", { name: `${symbol} connection reviews`, exact: true });
+}
 
 async function importConnections(request: APIRequestContext, origin: string, symbol: string, overlapping = false) {
   const rows = ([
@@ -33,7 +39,7 @@ test("batch review enforces earlier connections and recovers a lost save respons
   const before = await importConnections(request, baseURL, "BATCH");
   const target = before.lifecycles.suggestions[0].candidateLifecycleIds[0];
   await page.goto("/lifecycles");
-  const section = page.getByRole("region", { name: "BATCH connection reviews", exact: true });
+  const section = await openConnections(page, "BATCH");
   const rows = section.getByRole("checkbox");
   await expect(rows).toHaveCount(3); // select all plus two contract groups
   await expect(section.getByRole("listitem").nth(0)).toContainText("2024-06-02");
@@ -78,7 +84,7 @@ test("batch review enforces earlier connections and recovers a lost save respons
 test("selected connections can be kept separate with one confirmation", async ({ page, request, baseURL }) => {
   const before = await importConnections(request, baseURL, "SEPARATE");
   await page.goto("/lifecycles");
-  const section = page.getByRole("region", { name: "SEPARATE connection reviews", exact: true });
+  const section = await openConnections(page, "SEPARATE");
   await section.getByRole("checkbox", { name: "Select all SEPARATE connections", exact: true }).check();
   await section.getByRole("button", { name: "Keep selected separate", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Keep SEPARATE connections separate" });
@@ -96,7 +102,7 @@ test("grouped review and its confirmation fit a narrow Review page", async ({ pa
   await importConnections(request, baseURL, "MOBILE");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/review");
-  const section = page.getByRole("region", { name: "MOBILE connection reviews", exact: true });
+  const section = await openConnections(page, "MOBILE");
   await section.getByRole("checkbox", { name: "Select all MOBILE connections", exact: true }).check();
   await section.getByRole("button", { name: "Connect selected", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Connect MOBILE connections" });
@@ -114,7 +120,7 @@ test("grouped review and its confirmation fit a narrow Review page", async ({ pa
 test("overlapping connections remain available when the selection exceeds share coverage", async ({ page, request, baseURL }) => {
   const before = await importConnections(request, baseURL, "OVERLAP", true);
   await page.goto("/lifecycles");
-  const section = page.getByRole("region", { name: "OVERLAP connection reviews", exact: true });
+  const section = await openConnections(page, "OVERLAP");
   await section.getByRole("checkbox", { name: "Select all OVERLAP connections", exact: true }).check();
   await section.getByRole("button", { name: "Connect selected", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Connect OVERLAP connections" });
@@ -135,7 +141,7 @@ test("overlapping connections remain available when the selection exceeds share 
 test("a single connection leaves competing calls visible for an explicit separate decision", async ({ page, request, baseURL }) => {
   const before = await importConnections(request, baseURL, "SINGLE", true);
   await page.goto("/lifecycles");
-  const section = page.getByRole("region", { name: "SINGLE connection reviews", exact: true });
+  const section = await openConnections(page, "SINGLE");
   await section.getByRole("link", { name: "Review connection", exact: true }).first().click();
   await page.getByRole("button", { name: "Review connection", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Connect SINGLE trades" });
@@ -143,6 +149,7 @@ test("a single connection leaves competing calls visible for an explicit separat
   await expect(dialog).toContainText("Connection confirmed");
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await page.goto("/lifecycles");
+  await openConnections(page, "SINGLE");
   // The blocked call is recommended to be kept separate, naming the call holding the shares.
   await expect(section).toContainText("Keep separate");
   await expect(section).toContainText("still held the shares");
@@ -194,7 +201,7 @@ test("Advanced adjustments can reject a blocked connection without changing its 
 test("closing after a confirmed save leaves the decision saved and the background rebuild running", async ({ page, request, baseURL }) => {
   const before = await importConnections(request, baseURL, "CLOSE");
   await page.goto("/lifecycles");
-  const section = page.getByRole("region", { name: "CLOSE connection reviews", exact: true });
+  const section = await openConnections(page, "CLOSE");
   await section.getByRole("checkbox", { name: "Select all CLOSE connections", exact: true }).check();
   await section.getByRole("button", { name: "Connect selected", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Connect CLOSE connections" });
@@ -232,7 +239,7 @@ test("closing after a confirmed save leaves the decision saved and the backgroun
 test("closing stays blocked while a later save is unconfirmed", async ({ page, request, baseURL }) => {
   await importConnections(request, baseURL, "PENDING");
   await page.goto("/lifecycles");
-  const section = page.getByRole("region", { name: "PENDING connection reviews", exact: true });
+  const section = await openConnections(page, "PENDING");
   await section.getByRole("checkbox", { name: "Select all PENDING connections", exact: true }).check();
   await section.getByRole("button", { name: "Connect selected", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Connect PENDING connections" });
@@ -256,4 +263,39 @@ test("closing stays blocked while a later save is unconfirmed", async ({ page, r
   await expect(dialog.getByRole("status")).toContainText("2 of 2 connections resolved");
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await expect(dialog).not.toBeVisible();
+});
+
+test("the lifecycle table leads the page and the connection queue is a collapsed summary with one apply-all review", async ({ page, request, baseURL }) => {
+  const before = await importConnections(request, baseURL, "SUMMARY");
+  await page.goto("/lifecycles");
+  const table = page.getByRole("table", { name: "Trade lifecycles" });
+  const queue = page.getByRole("region", { name: "Trade connections to review", exact: true });
+  await expect(queue).toContainText(/connections? needs? review/);
+  await expect(queue.getByRole("checkbox")).toHaveCount(0);
+  const tableTop = (await table.boundingBox())?.y ?? Infinity;
+  const queueTop = (await queue.boundingBox())?.y ?? 0;
+  expect(tableTop).toBeLessThan(queueTop);
+
+  // The in-page link above the table opens the queue.
+  await page.getByRole("link", { name: /trade connections? needs? review/ }).click();
+  await expect(queue.getByRole("button", { name: "Hide connection reviews", exact: true })).toBeVisible();
+  await expect(queue.getByRole("listitem").filter({ has: page.getByRole("checkbox") })).not.toHaveCount(0);
+
+  const section = await openConnections(page, "SUMMARY");
+  const row = section.getByRole("checkbox").nth(1);
+  const label = section.locator("label.connection-selection").nth(1);
+  const box = await label.boundingBox();
+  const input = await row.boundingBox();
+  // Checkbox and its text share one line.
+  expect(input && box && input.y >= box.y && input.y + input.height <= box.y + box.height).toBe(true);
+  await label.locator("strong").click();
+  await expect(row).toBeChecked();
+
+  await queue.getByRole("button", { name: /^Apply all recommended: / }).click();
+  const dialog = page.getByRole("dialog", { name: /^Apply all recommended: / });
+  await expect(dialog).toContainText(/This saves \d+ decisions? across \d+ underlyings?/);
+  await expect(dialog.getByRole("heading", { name: /^SUMMARY · / })).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  expect((await (await request.get("/api/lifecycles")).json()).watermark).toBe(before.watermark);
 });

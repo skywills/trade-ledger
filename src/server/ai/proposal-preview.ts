@@ -17,6 +17,7 @@ import { appendDecision } from "../decisions/service.js";
 import { LEDGER_PARSER_VERSION } from "../ledger/normalize.js";
 import { ConnectionDependencyError } from "../lifecycles/connection-order.js";
 import { closeStore, openStore, type Store } from "../storage/database.js";
+import { SPREAD_CANDIDATE } from "../strategies/spread-suggestions.js";
 import { assertProposalState, type ProposalState } from "./proposal-state.js";
 import {
   type Proposal,
@@ -26,10 +27,12 @@ import {
   validateProposalReferences,
 } from "./proposals.js";
 
-function totals(projection: Projection): PreviewTotals {
+export function previewTotals(projection: Projection): PreviewTotals {
   const counts = new Map<string, number>();
+  // Spread candidates are suggestions; a correction's impact counts problems only.
   for (const issue of projection.issues)
-    counts.set(issue.code, (counts.get(issue.code) ?? 0) + 1);
+    if (issue.code !== SPREAD_CANDIDATE)
+      counts.set(issue.code, (counts.get(issue.code) ?? 0) + 1);
   const currencies = [
     ...new Set(projection.strategies.map((s) => s.currency)),
   ].sort();
@@ -135,7 +138,10 @@ export async function previewProposal(
             ...base,
             valid: true,
             issues,
-            impact: { before: totals(before.projection), after: totals(after) },
+            impact: {
+              before: previewTotals(before.projection),
+              after: previewTotals(after),
+            },
           };
       }
     } catch (error) {

@@ -9,6 +9,7 @@ import {
   LifecycleRejectionPayloadSchema,
   ValuationSnapshotSchema,
 } from "../../shared/lifecycles.js";
+import { StrategyTagsPayloadSchema } from "../../shared/trade-tags.js";
 
 const DecimalText = z.string().regex(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/);
 
@@ -167,6 +168,16 @@ const LifecycleValuationSchema = z.object({
   ...CommonFields,
   payload: ValuationSnapshotSchema,
 });
+/**
+ * The setup, mistake categories and free tags of one trade. Labels are
+ * normalised by the payload schema; the latest effective decision for a
+ * strategy replaces the earlier ones, so an empty save clears the labels.
+ */
+const StrategyTagsSchema = z.object({
+  kind: z.literal("strategy_tags"),
+  ...CommonFields,
+  payload: StrategyTagsPayloadSchema,
+});
 export const DECISION_KINDS = [
   "lifecycle_attachment",
   "lifecycle_membership",
@@ -185,6 +196,7 @@ export const DECISION_KINDS = [
   "import_exclusion",
   "import_inclusion",
   "rejection",
+  "strategy_tags",
 ] as const;
 
 export type DecisionKind = (typeof DECISION_KINDS)[number];
@@ -207,6 +219,7 @@ export const DecisionInputSchema = z.discriminatedUnion("kind", [
   ExclusionSchema,
   ReinclusionSchema,
   RejectionSchema,
+  StrategyTagsSchema,
 ]);
 
 export type DecisionInput = z.infer<typeof DecisionInputSchema>;
@@ -222,6 +235,7 @@ export type LifecycleInput = z.infer<typeof LifecycleSchema>;
 export type ExclusionInput = z.infer<typeof ExclusionSchema>;
 export type ReinclusionInput = z.infer<typeof ReinclusionSchema>;
 export type RejectionInput = z.infer<typeof RejectionSchema>;
+export type StrategyTagsInput = z.infer<typeof StrategyTagsSchema>;
 
 export function notesInput(args: {
   strategyId: Id;
@@ -446,6 +460,31 @@ export function rejectionInput(args: {
     payload: {
       evidenceHash: args.evidenceHash,
       reason: args.reason,
+    },
+  });
+}
+
+export function strategyTagsInput(args: {
+  strategyId: Id;
+  setup?: string | undefined;
+  mistakes?: string[];
+  tags?: string[];
+  clientRequestId?: string;
+  supersedesId?: Id | null;
+  author?: string;
+}): DecisionInput {
+  return parseOrThrow(StrategyTagsSchema, {
+    kind: "strategy_tags",
+    clientRequestId: args.clientRequestId ?? crypto.randomUUID(),
+    sources: [],
+    strategyIds: [args.strategyId],
+    supersedesId: args.supersedesId ?? null,
+    author: args.author ?? "user",
+    payload: {
+      strategyId: args.strategyId,
+      ...(args.setup === undefined ? {} : { setup: args.setup }),
+      mistakes: args.mistakes ?? [],
+      tags: args.tags ?? [],
     },
   });
 }

@@ -25,6 +25,7 @@ import { valueLifecycles } from "../lifecycles/valuation.js";
 import type { Store } from "../storage/database.js";
 import { accountProjection } from "../strategies/accounting.js";
 import { groupStrategies } from "../strategies/grouping.js";
+import { spreadSuggestionIssues } from "../strategies/spread-suggestions.js";
 /**
  * Replaces provisional anchor-key ids produced by the pure grouping pass with
  * the durable strategy identities resolved from the retained registry. Applied
@@ -139,6 +140,10 @@ export async function computeProjection(
     );
   projection.lifecycles = lifecycles;
   projection.issues.push(...lifecycles.issues);
+  // Advisory only: separately ordered legs that together form a spread.
+  projection.issues.push(
+    ...spreadSuggestionIssues(ledger, projection, decisions),
+  );
   return withLedgerIssues(projection, ledger.issues);
 }
 

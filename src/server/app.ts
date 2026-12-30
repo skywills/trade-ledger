@@ -18,17 +18,22 @@ import {
 import { ChatService } from "./chat/service.js";
 import { recoverChatThreads } from "./chat/threads.js";
 import type { AppConfig } from "./config.js";
+import { type FlexOptions, type FlexRuntime, startFlex } from "./flex/index.js";
 import { createHostGuard, createOriginGuard } from "./http/origin.js";
 import { registerAnalysisRoutes } from "./http/routes-analysis.js";
 import { registerAnalyticsRoutes } from "./http/routes-analytics.js";
 import { registerChatRoutes } from "./http/routes-chat.js";
+import { registerFlexRoutes } from "./http/routes-flex.js";
 import { registerImportRoutes } from "./http/routes-imports.js";
+import { registerIncomeRoutes } from "./http/routes-income.js";
 import { registerJobRoutes } from "./http/routes-jobs.js";
 import { registerJournalRoutes } from "./http/routes-journal.js";
 import { registerLifecycleRoutes } from "./http/routes-lifecycles.js";
 import { registerMaintenanceRoutes } from "./http/routes-maintenance.js";
 import { registerModelRoutes } from "./http/routes-models.js";
+import { registerPositionRoutes } from "./http/routes-positions.js";
 import { registerReviewRoutes } from "./http/routes-review.js";
+import { registerRollRoutes } from "./http/routes-rolls.js";
 import { recoverImportFiles } from "./imports/service.js";
 import { JobService } from "./jobs/service.js";
 import { drainBackups } from "./maintenance/backup-job.js";
@@ -50,11 +55,14 @@ export interface AppContext {
   readonly jobs: JobService;
   readonly scheduler: BuildScheduler;
   readonly chat: ChatService;
+  readonly flex: FlexRuntime;
 }
 
 export interface AppOptions {
   /** Test seam forwarded to the build scheduler (faults, clock). */
   buildOptions?: BuildServiceOptions;
+  /** Test seam for IBKR Flex fetch (fake transport, clock). */
+  flex?: FlexOptions;
   /** Called once the store and services are composed, before listening. */
   onReady?: (context: AppContext) => void;
 }
@@ -198,9 +206,12 @@ export async function createApp(
       chat.sweepIdle().catch(() => undefined);
     }, 60_000);
     sweep.unref();
+    // Off by default: no timer exists and nothing is sent until it is enabled.
+    const flex = await startFlex(store, jobs, config, options.flex);
 
     app.addHook("onClose", async () => {
       clearInterval(sweep);
+      await flex.close();
       await chat.close();
       await drainBackups(store);
       await closeStore(store);
@@ -260,15 +271,19 @@ export async function createApp(
     await registerImportRoutes(app, store, config.uploadLimitBytes);
     await registerJournalRoutes(app, store);
     await registerAnalyticsRoutes(app, store);
+    await registerIncomeRoutes(app, store);
+    await registerPositionRoutes(app, store);
     await registerLifecycleRoutes(app, store);
     await registerReviewRoutes(app, store);
+    await registerRollRoutes(app, store);
     await registerJobRoutes(app, store, jobs, scheduler);
     await registerModelRoutes(app, store, secrets);
     await registerAnalysisRoutes(app, store);
     await registerMaintenanceRoutes(app, store, jobs);
     await registerChatRoutes(app, store, chat);
+    await registerFlexRoutes(app, flex.service);
 
-    options.onReady?.({ store, jobs, scheduler, chat });
+    options.onReady?.({ store, jobs, scheduler, chat, flex });
 
     return app;
   } catch (error) {

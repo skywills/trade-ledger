@@ -6,6 +6,7 @@ import {
 } from "../../shared/api.js";
 import { ApiError, requestJson } from "../api.js";
 import { ErrorPanel } from "../components.js";
+import { enumLabel } from "../labels.js";
 import { BuildAction } from "../lifecycles/BuildAction.js";
 import { AgentConnectionProposal } from "./AgentConnectionProposal.js";
 import { notifyDecisionSaved } from "./DecisionHistory.js";
@@ -108,7 +109,7 @@ export function ProposalList({
               onRecoveryNeeded={() => setNeedsUpdate(true)}
             >
               <div>
-                <strong>{entry.proposal.kind}</strong>{" "}
+                <strong>{enumLabel(entry.proposal.kind)}</strong>{" "}
                 <span className="muted">
                   (
                   {entry.accepted

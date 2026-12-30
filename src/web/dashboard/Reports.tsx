@@ -2,8 +2,23 @@ import { useState } from "react";
 import type { AnalyticsResponse } from "../../shared/analytics.js";
 import { formatMoney } from "../../shared/money.js";
 import { ReviewNotebook } from "../insights/ReviewNotebook.js";
+import { assetClassLabel, enumLabel } from "../labels.js";
 import { Link } from "../navigation.js";
 import { Overview } from "./Overview.js";
+import { isLatestActivityMonth, localToday, monthName } from "./query.js";
+/**
+ * The notes to show for `scope`. What was typed belongs to the scope it was
+ * typed in: Reports stays mounted while a new period loads, so an edit made
+ * in another scope must never leak into this one. Other scopes fall back to
+ * their own stored draft.
+ */
+export function draftNotes(
+  typed: { scope: string; text: string } | null,
+  scope: string,
+  drafts: ReadonlyMap<string, string>,
+): string {
+  return typed?.scope === scope ? typed.text : (drafts.get(scope) ?? "");
+}
 export function Reports({
   data,
   drafts,
@@ -12,8 +27,18 @@ export function Reports({
   drafts: Map<string, string>;
 }) {
   const scope = JSON.stringify([data.buildId, data.filters]);
-  const [notes, setNotes] = useState(() => drafts.get(scope) ?? "");
+  const [typed, setTyped] = useState<{ scope: string; text: string } | null>(
+    null,
+  );
+  const notes = draftNotes(typed, scope, drafts);
   const c = data.filters.currency ?? "";
+  const latest = data.options.latestActivityDate;
+  const latestMonth =
+    latest &&
+    isLatestActivityMonth(data.filters, latest) &&
+    latest.slice(0, 7) !== localToday().slice(0, 7)
+      ? latest.slice(0, 7)
+      : null;
   return (
     <article className="dashboard-report">
       <header className="dashboard-report-heading">
@@ -27,6 +52,12 @@ export function Reports({
               : "Reconstructed"}{" "}
             P&amp;L
           </p>
+          {latestMonth && (
+            <p className="dashboard-report-period-note" role="status">
+              Showing {monthName(latestMonth)}, the most recent month with
+              activity. Use Period to choose another range.
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -59,10 +90,10 @@ export function Reports({
             ? `Underlying: ${data.options.underlyings.find((item) => item.key === data.filters.underlying)?.label ?? (data.filters.underlying === "__multi__" ? "Multi-underlying" : data.filters.underlying === "__unknown__" ? "Unknown" : data.filters.underlying.replace(/^value:/, ""))}`
             : null,
           data.filters.strategyType
-            ? `Strategy type: ${data.filters.strategyType}`
+            ? `Strategy type: ${enumLabel(data.filters.strategyType)}`
             : null,
           data.filters.assetClass
-            ? `Asset class: ${data.filters.assetClass}`
+            ? `Asset class: ${assetClassLabel(data.filters.assetClass)}`
             : null,
         ]
           .filter(Boolean)
@@ -174,8 +205,9 @@ export function Reports({
             {data.filters.unit === "strategy"
               ? "closed strategy components"
               : "completed lifecycles"}{" "}
-            include basis-reconciled broker allocations. Matched opening costs
-            reconcile to the broker total; rounding adjustments are retained.
+            use broker P&amp;L matched to opening costs (basis-reconciled).
+            Matched opening costs reconcile to the broker total; rounding
+            adjustments are retained.
           </li>
           <li>
             {data.quality.excludedUnallocated} unallocated executions excluded
@@ -210,7 +242,7 @@ export function Reports({
             value={notes}
             onChange={(e) => {
               drafts.set(scope, e.target.value);
-              setNotes(e.target.value);
+              setTyped({ scope, text: e.target.value });
             }}
             placeholder="What worked? What will you change next period?"
           />
