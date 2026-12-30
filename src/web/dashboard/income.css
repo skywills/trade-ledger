@@ -1,0 +1,34 @@
+.income-currency {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.income-section + .income-section {
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border);
+}
+.income-cards {
+  margin-bottom: var(--space-6);
+}
+.income-card-capital {
+  border-style: dashed;
+}
+.income-table td,
+.income-table th {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.income-table :is(td, th):not(:first-child) {
+  text-align: right;
+}
+.income-coverage ul {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-6);
+}
+.income-coverage li + li {
+  margin-top: var(--space-2);
+}
+.income-coverage code {
+  font-size: var(--text-sm);
+}
