@@ -36,24 +36,43 @@ const SaveReview = z
   .strict();
 type SaveReviewInput = z.infer<typeof SaveReview>;
 
+const SCOPE_LABELS: Readonly<Record<string, string>> = {
+  account: "Account",
+  symbol: "Symbol",
+  underlying: "Underlying",
+  strategyType: "Strategy type",
+  assetClass: "Asset class",
+  campaignId: "Campaign",
+  tag: "Tag",
+  setup: "Setup",
+  mistake: "Mistake",
+  unit: "Unit",
+  basis: "Basis",
+};
+/** Shown on their own leading lines, so they are skipped in the generic pass. */
+const SCOPE_LEAD_KEYS = new Set(["from", "to", "currency"]);
+
+/**
+ * Every filter that narrows the saved review appears on the approval card.
+ * The scope is built from all keys of the parsed filters, so a filter added
+ * to the analytics query later cannot be saved without being shown.
+ */
 function scopeLine({ filters }: SaveReviewInput): string {
   const period =
     filters.from || filters.to
       ? `${filters.from ?? "start"} to ${filters.to ?? "latest"}`
       : "All dates";
-  const parts = [
+  const rest = Object.entries(filters)
+    .filter(([key]) => !SCOPE_LEAD_KEYS.has(key))
+    .filter(
+      ([, value]) => value !== undefined && value !== null && value !== "",
+    )
+    .map(([key, value]) => `${SCOPE_LABELS[key] ?? key}: ${String(value)}`);
+  return [
     `Period: ${period}`,
     `Currency: ${filters.currency ?? "chosen when saved"}`,
-    filters.account ? `Account: ${filters.account}` : null,
-    filters.symbol ? `Symbol: ${filters.symbol}` : null,
-    filters.underlying ? `Underlying: ${filters.underlying}` : null,
-    filters.strategyType ? `Strategy type: ${filters.strategyType}` : null,
-    filters.assetClass ? `Asset class: ${filters.assetClass}` : null,
-    filters.campaignId ? `Campaign: ${filters.campaignId}` : null,
-    `Unit: ${filters.unit}`,
-    `Basis: ${filters.basis}`,
-  ];
-  return parts.filter((part) => part !== null).join(" · ");
+    ...rest,
+  ].join(" · ");
 }
 
 /** Everything the save would write, as plain text for the approval card. */
