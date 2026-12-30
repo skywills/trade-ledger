@@ -1,6 +1,7 @@
 import type { AnalyticsResponse } from "../../shared/analytics.js";
 import { formatMoney } from "../../shared/money.js";
 import { TableScroll } from "../components.js";
+import { enumLabel } from "../labels.js";
 import { Link, navigate } from "../navigation.js";
 import { BreakdownTable } from "./BreakdownTable.js";
 import { AnalyticsChart } from "./Charts.js";
@@ -40,6 +41,7 @@ export function Overview({ data }: { data: AnalyticsResponse }) {
           }
           currency={currency}
           variant="bar"
+          signLabels={["Profit month", "Loss month"]}
           points={data.monthly.map((p) => ({
             key: p.month,
             label: p.month,
@@ -80,6 +82,7 @@ export function Overview({ data }: { data: AnalyticsResponse }) {
         <BreakdownTable
           title="Performance by strategy"
           rows={data.byStrategyType}
+          formatLabel={enumLabel}
           currency={currency}
           onSelect={(group) =>
             navigate(
@@ -143,7 +146,7 @@ export function Overview({ data }: { data: AnalyticsResponse }) {
                       {s.description || s.id}
                     </Link>
                   </td>
-                  <td>{s.type}</td>
+                  <td>{enumLabel(s.type)}</td>
                   <td>{s.closeDate}</td>
                   <td
                     className={

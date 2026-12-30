@@ -69,9 +69,12 @@ replacing an existing combined trade report may require excluding the old report
 when option events lack strong execution identities. A cash-only companion avoids
 duplicating those weak trade rows.
 
-Other cash activities and the Options/Exercises section are supporting exports
-for investigation; they are not an alternative settlement ingestion format in
-this implementation. After updating an older installation, run a **full rebuild**
+Other Statement of Funds cash activities (dividends, interest, fees, withholding
+tax, deposits and withdrawals) are read into the cash ledger shown under
+[Dashboard → Income](analytics.md#income). They never change trades or
+settlement matching. The separate Cash Transactions and Options/Exercises
+sections are supporting exports for investigation; they are not an alternative
+settlement ingestion format in this implementation. After updating an older installation, run a **full rebuild**
 so retained Statement of Funds rows are reclassified and matched.
 
 Broker P&L and option quantities are not changed by settlement matching. Explicit

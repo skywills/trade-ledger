@@ -5,6 +5,7 @@ import { underlyingSymbol } from "../../shared/symbols.js";
 import { compareLifecycleTime } from "../lifecycles/chronology.js";
 import { shareAvailability } from "../lifecycles/share-availability.js";
 import { validateLifecycle } from "../strategies/lifecycle.js";
+import { sellerAnalytics } from "./option-seller.js";
 import { closedStats, Money, sum } from "./performance.js";
 import type { AnalyticsScope } from "./scope.js";
 
@@ -219,5 +220,6 @@ export function optionAnalytics(scope: AnalyticsScope): OptionAnalytics {
       (e) => e.action === "mixed" || e.action === "unknown",
     ).length,
     wheels: wheelRows(scope),
+    seller: sellerAnalytics(scope),
   };
 }

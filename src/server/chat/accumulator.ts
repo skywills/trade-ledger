@@ -24,7 +24,11 @@ export class TurnAccumulator {
   private approvalCalls = new Map<string, string>();
   private ended: TurnEnd | null = null;
 
-  constructor(private readonly messageId: string) {}
+  constructor(
+    private readonly messageId: string,
+    /** Restores an approval text that was too long for the runtime's summary. */
+    private readonly expandSummary: (summary: string) => string = (s) => s,
+  ) {}
 
   get text(): string {
     return this.committed + this.current;
@@ -158,11 +162,12 @@ export class TurnAccumulator {
     if (event.answerable === false) return [];
     if (event.callId !== undefined)
       this.approvalCalls.set(event.requestId, event.callId);
+    const summary = this.expandSummary(event.summary);
     this.pendingAsk = {
       kind: "approval",
       requestId: event.requestId,
       tool: event.tool,
-      text: event.summary,
+      text: summary,
       expiresAt: event.expiresAt,
     };
     return [
@@ -171,7 +176,7 @@ export class TurnAccumulator {
         data: {
           requestId: event.requestId,
           tool: event.tool,
-          summary: event.summary,
+          summary,
           expiresAt: event.expiresAt,
         },
       },

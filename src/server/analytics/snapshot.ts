@@ -1,6 +1,8 @@
 import type { LedgerSnapshot, Projection } from "../../shared/domain.js";
 import { AppError } from "../../shared/errors.js";
+import type { TradeTags } from "../../shared/trade-tags.js";
 import { activeProjection } from "../builds/service.js";
+import { readProjectionTagIndex } from "../decisions/merged-metadata.js";
 import type { Store } from "../storage/database.js";
 import { loadLedgerSnapshot } from "../storage/ledger.js";
 
@@ -11,6 +13,8 @@ export interface AnalyticsSnapshot {
   generatedAt: string;
   projection: Projection | null;
   ledger: LedgerSnapshot | null;
+  /** Per-strategy tags at the build's decision watermark; absent without a build. */
+  strategyTags?: ReadonlyMap<string, TradeTags>;
 }
 export function readAnalyticsSnapshot(
   store: Store,
@@ -42,6 +46,11 @@ export function readAnalyticsSnapshot(
       ledgerId,
       projection: active.projection,
       ledger: loadLedgerSnapshot(store.db, ledgerId),
+      strategyTags: readProjectionTagIndex(
+        store,
+        active.projection,
+        active.projection.watermark,
+      ),
     };
   })();
 }

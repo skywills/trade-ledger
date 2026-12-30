@@ -23,17 +23,27 @@ On phones, expand **Filters and export** to adjust the dashboard scope. Account 
 
 ## Dashboard and analytics
 
-Open **Dashboard** for five views.
+Open **Dashboard** for six views.
 
 - **Overview** (`/dashboard`): realized P&L, win rate, closed/current-open counts, cumulative/monthly trends, strategy and underlying attribution, and recent trades.
 - **Open Positions** (`/dashboard/open-positions`) lists current holdings and their supporting records.
 - **Analysis** (`/dashboard/analysis`): performance and transaction sections, exact symbol/underlying/type/asset-class filters, outcome/group drill-downs, and paginated source-linked records.
 - **Insights** (`/dashboard/insights`) shows expectancy, realized reward/risk, holding periods, a closing calendar, option cash flow, assignments, Wheel campaigns and saved review trends. See [metric definitions](docs/analytics.md#insights).
+- **Income** (`/dashboard/income`): dividends, payments in lieu, withholding tax, interest, fees, and deposits and withdrawals from Statement of Funds rows. See [income](docs/analytics.md#income).
 - **Reports** (`/dashboard/reports`): period reviews, data-quality notes, saved reviews and draft notes, and browser Print / Save as PDF.
 
 Choose one currency and either broker-reported or reconstructed P&L. Closed-trade performance uses the strategy close date; transaction activity uses execution dates. Current-open counts describe the active build, even when viewing an older period. Missing amounts remain unavailable and coverage is shown. Fees/credits retain their signs and are not subtracted again from P&L. Cumulative P&L and realized drawdown are closed-trade measures, not account equity or unrealized valuation.
 
 Filters are preserved in the URL. CSV exports cover the full selected scope rather than the visible page and retain exact decimal values and build/ledger provenance. If the active build changes during a drill-down/export, refresh analytics before continuing. Reports default to the current month unless an explicit period is supplied. Draft notes are included in print. Choose **Save review** to retain a copy in the journal. See [account selection and export columns](docs/analytics.md).
+
+## Trade review tools
+
+- **Spread suggestions** (Review): single-leg option trades entered as separate orders that form a same-expiry spread can be combined into one trade or dismissed. Nothing changes without your approval. Calendars and diagonals are not suggested.
+- **Open Positions** adds an expiry and risk board: days to expiry, opening cash and per-contract risk figures. No live prices, margin or valuation.
+- **Trade tags**: one setup, mistake categories and free tags per strategy, with journal and analytics filters and breakdowns. Analytics include label changes after a rebuild. When trades are combined, the surviving trade shows the labels of all of them and lists the others' notes and stop prices read-only.
+- **Option seller metrics** (Insights): results for closed single-leg short puts and calls. Spreads and other multi-contract strategies are counted as excluded.
+- **Roll chains**: same-order rolls and manual roll links, shown on strategy and lifecycle pages and summarised in Insights. Roll links inside a combined trade are no longer shown.
+- **Import digest**: after an import, what changed, new review issues, possible spreads and upcoming expiries. No AI model is used.
 
 ## Reviewing changes
 
@@ -42,7 +52,7 @@ Filters are preserved in the URL. CSV exports cover the full selected scope rath
 - **Dashboard → Reports** supports daily, Monday–Sunday weekly, monthly and custom periods. Save notes, a thesis, an exit rationale, a mistake category, a discipline rating and tags. Each distinct review creates a dated snapshot with the build, scope, closed count, P&L and missing count. **Saved reviews** shows history across scopes. Reopening a scope uses the current build. Saving identical content for the same scope and build returns the original snapshot. Drafts survive a trip to Agent and back. Reloading or navigating to another non-report screen discards them.
 - **Draft question** buttons prepare editable Agent messages from comparisons, reports, reviews, quality findings and lifecycle details. Review the included evidence before sending. Long excerpts are marked when truncated. A verified default model is required to send. Existing cloud consent and action approvals still apply.
 
-The first startup upgrades the journal to SQLite schema 10. Create a backup before upgrading if you may need to run an older application version. Saved reviews are included in the database backup and removed when you reset journal data.
+The first startup upgrades the journal to SQLite schema 12. Create a backup before upgrading if you may need to run an older application version. Saved reviews are included in the database backup and removed when you reset journal data. Schema 11 adds the IBKR Flex fetch settings and fetch history; see [Fetching from IBKR](#fetching-from-ibkr-optional). Schema 12 adds the cash ledger (dividends, interest, fees, withholding tax, deposits and withdrawals read from Statement of Funds rows); the active build is marked stale after the upgrade and a **full rebuild** backfills it from the imports you already have.
 
 The estimated broker-P&L count links to the affected completed lifecycles or
 strategy components. Lifecycle timelines show allocated broker amounts and their
@@ -130,10 +140,36 @@ in `.env` in the image; pass them at run time.
 - SQLite uses WAL, a busy timeout, and serialized mutations; one application
   replica is required. Do not scale the service beyond one replica.
 - All state lives under `/data`: the database, `originals/` imports,
-  `transcripts/` and `backups/`.
+  `transcripts/`, `backups/` and, if you save an IBKR Flex token, `secrets/`
+  (never included in a backup).
 - With a bind mount, the host directory must be owned by UID/GID `1000` so the
   non-root container can write it: `sudo chown -R 1000:1000 ./data`.
 - A named volume is the simplest option (Docker sets ownership on first use).
+
+## Fetching from IBKR (optional)
+
+Off by default. When you turn it on, the journal requests your saved Flex query
+from IBKR's Flex Web Service and stages the statement as an ordinary import
+preview. Nothing is imported until you review and confirm it; a byte-identical
+statement is reported as already imported.
+
+- The Flex token and query ID are sent only to
+  `https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService`
+  ([IBKR documentation](https://www.interactivebrokers.com/docs/web-api/api-reference/send-request)).
+  Redirects are refused and no other host is ever contacted.
+- The Flex query's format must be CSV. An XML statement is rejected with
+  instructions.
+- The token is write-only. It is stored in `secrets/ibkr-flex-token` under the
+  data directory with mode `0600`, never in SQLite, a log, an API response or a
+  backup. Alternatively mount it read-only as
+  `$JOURNAL_SECRETS_DIR/ibkr-flex-token`; a mounted token cannot be changed from
+  the app. After a restore, enter the token again.
+- Automatic fetching runs only while the journal process is running, at most
+  one fetch at a time, and pauses after a failure that needs your attention
+  (expired token, wrong query ID, XML format) until you save the token or query
+  ID again. IBKR allows one request per second and ten per minute per token.
+- Resetting journal data clears the fetch history and keeps the Flex settings
+  and token.
 
 ## Credentials and secrets
 
@@ -183,6 +219,9 @@ wheel campaigns have their own evidence tools.
   and limits. Live prices, Greeks, FX conversion, account equity reconstruction
   and multiplier corrections are unavailable.
 
+- The assistant can also read performance insights, journal quality, saved
+  reviews and build comparisons, and draft a period review. Saving that review
+  asks for your **Allow** and shows the full text first.
 - Imports, rebuilds and backups ask for your explicit **Allow** before they run.
 - Decisions are never written by the agent directly; they are only created from
   proposals you accept.

@@ -6,6 +6,7 @@ import {
   activeProjection,
   BuildScheduler,
 } from "../../src/server/builds/service.js";
+import { ApprovalPreviews } from "../../src/server/chat/approval-previews.js";
 import { journalTools } from "../../src/server/chat/tools/journal.js";
 import { pnlTools } from "../../src/server/chat/tools/pnl.js";
 import { proposalTools } from "../../src/server/chat/tools/proposals.js";
@@ -23,6 +24,11 @@ import type { Store } from "../../src/server/storage/database.js";
 import { fixtures } from "../fixtures/scenarios.js";
 import { seedLedger } from "../helpers/chat.js";
 import { toolSession } from "../helpers/chat-tools.js";
+import {
+  importAndBuild,
+  spreadLegs,
+  stockRow,
+} from "../helpers/insight-fixtures.js";
 import { createTestStore, type TestStore } from "../helpers/store.js";
 
 const open: TestStore[] = [];
@@ -230,6 +236,129 @@ describe("write tool descriptions", () => {
           mode: "projection",
         }),
     ).toBe("Rebuild ledger (projection)");
+  });
+});
+
+describe("spread suggestions in list_review_issues", () => {
+  it("keeps them visible to the agent, labelled as suggestions", async () => {
+    const t = await createTestStore();
+    open.push(t);
+    await importAndBuild(t.store, [
+      stockRow("one", { "Notes/Codes": "C", Quantity: "-1", NetCash: "10" }),
+      ...spreadLegs,
+    ]);
+    const tools = journalTools(toolContext(t.store));
+    const listed = JSON.parse(
+      (await call(tools, "list_review_issues", {})).content,
+    );
+    const suggestions = listed.items.filter(
+      (i: { code: string }) => i.code === "SPREAD_CANDIDATE",
+    );
+    expect(suggestions).toHaveLength(1);
+    expect(suggestions[0]).toMatchObject({
+      kind: "suggestion",
+      candidateMetadata: { underlying: "TEST" },
+    });
+    expect(listed.suggestionCount).toBe(1);
+    const problems = listed.items.filter(
+      (i: { code: string }) => i.code !== "SPREAD_CANDIDATE",
+    );
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.every((i: { kind?: string }) => i.kind === "issue")).toBe(
+      true,
+    );
+    expect(
+      tools.find((tool) => tool.name === "list_review_issues")?.description,
+    ).toMatch(/suggestion/i);
+  });
+});
+
+describe("save_period_review", () => {
+  const notes = `Held winners longer. ${"Detail sentence. ".repeat(120)}END-OF-NOTES`;
+  const draft = (buildId: string) => ({
+    expectedBuildId: buildId,
+    filters: { currency: "USD", from: "2026-09-01", to: "2026-09-30" },
+    notes,
+    thesis: "Sell premium on range days",
+    mistake: "Sized up after a loss",
+    discipline: "partial",
+    tags: ["sizing"],
+  });
+  const reviews = (store: Store) =>
+    store.db.prepare("SELECT count(*) FROM report_reviews").pluck().get();
+
+  it("asks every time and previews the full drafted text for the approval card", async () => {
+    const t = await createTestStore();
+    open.push(t);
+    const buildId = await importAndBuild(t.store, [stockRow("one")]);
+    const previews = new ApprovalPreviews();
+    const tool = writeTools({ ...toolContext(t.store), previews }).find(
+      (candidate) => candidate.name === "save_period_review",
+    );
+    expect(tool?.approval).toBe("always");
+    const summary = tool?.describe?.(draft(buildId)) ?? "";
+    const full = previews.expand(summary.slice(0, 1024));
+    expect(Buffer.byteLength(full)).toBeGreaterThan(1024);
+    for (const expected of [
+      "Save this period review",
+      "2026-09-01 to 2026-09-30",
+      "USD",
+      "Partly followed",
+      "sizing",
+      notes,
+      "Sell premium on range days",
+      "Sized up after a loss",
+    ])
+      expect(full).toContain(expected);
+    expect(full.split("\n")[0]).toBe("Save this period review to the journal?");
+    expect(previews.expand("Create a backup")).toBe("Create a backup");
+    expect(tool?.describe?.({ notes: 5 })).toMatch(/invalid/i);
+    // Describing never writes.
+    expect(reviews(t.store)).toBe(0);
+  });
+
+  it("saves once, and an identical retry writes nothing more", async () => {
+    const t = await createTestStore();
+    open.push(t);
+    const buildId = await importAndBuild(t.store, [stockRow("one")]);
+    const tools = writeTools(toolContext(t.store));
+    const first = JSON.parse(
+      (await call(tools, "save_period_review", draft(buildId))).content,
+    );
+    expect(first).toMatchObject({ created: true, buildId });
+    const again = JSON.parse(
+      (await call(tools, "save_period_review", draft(buildId))).content,
+    );
+    expect(again).toMatchObject({ created: false, reviewId: first.reviewId });
+    expect(reviews(t.store)).toBe(1);
+    const stored = JSON.parse(
+      t.store.db
+        .prepare("SELECT review_json FROM report_reviews")
+        .pluck()
+        .get() as string,
+    );
+    expect(stored.review).toMatchObject({
+      notes,
+      discipline: "partial",
+      tags: ["sizing"],
+      filters: { currency: "USD", from: "2026-09-01" },
+    });
+  });
+
+  it("writes nothing for a stale build or an empty review", async () => {
+    const t = await createTestStore();
+    open.push(t);
+    const buildId = await importAndBuild(t.store, [stockRow("one")]);
+    const tools = writeTools(toolContext(t.store));
+    for (const input of [
+      { ...draft(buildId), expectedBuildId: "older-build" },
+      { expectedBuildId: buildId },
+      { ...draft(buildId), extra: true },
+    ])
+      expect(await call(tools, "save_period_review", input)).toMatchObject({
+        isError: true,
+      });
+    expect(reviews(t.store)).toBe(0);
   });
 });
 

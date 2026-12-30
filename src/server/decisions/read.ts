@@ -1,4 +1,8 @@
 import type { Id, SourceRef } from "../../shared/domain.js";
+import {
+  StrategyTagsPayloadSchema,
+  type TradeTags,
+} from "../../shared/trade-tags.js";
 import type { Store } from "../storage/database.js";
 
 export interface Decision {
@@ -125,4 +129,59 @@ export function readStrategyMetadata(
     }
   }
   return { notes, stopLoss };
+}
+
+/** The labels in effect for one strategy and the decision that set them. */
+export interface StrategyTags extends TradeTags {
+  /** Null for a combined trade whose labels all come from merged members. */
+  decisionId: Id | null;
+  sequence: number;
+  /** Merged strategies whose labels this decision already replaced. */
+  absorbedStrategyIds: readonly Id[];
+}
+export type StrategyTagIndex = ReadonlyMap<Id, StrategyTags>;
+
+/**
+ * The effective `strategy_tags` decision of every strategy as of a decision
+ * watermark: the latest one that no later decision supersedes. Read in one
+ * query so a list or an analytics scope never reads tags per row. A retained
+ * payload that no longer validates is skipped rather than guessed at.
+ */
+export function readStrategyTagIndex(
+  store: Store,
+  watermark: number = decisionWatermark(store),
+): StrategyTagIndex {
+  const rows = store.db
+    .prepare(
+      `SELECT d.id, d.sequence, d.payload_json
+       FROM decisions d
+       WHERE d.kind = 'strategy_tags'
+         AND d.sequence <= ?
+         AND NOT EXISTS (
+           SELECT 1 FROM decisions later
+           WHERE later.supersedes_id = d.id AND later.sequence <= ?
+         )
+       ORDER BY d.sequence`,
+    )
+    .all(watermark, watermark) as Array<{
+    id: string;
+    sequence: number;
+    payload_json: string;
+  }>;
+  const index = new Map<Id, StrategyTags>();
+  for (const row of rows) {
+    const payload = StrategyTagsPayloadSchema.safeParse(
+      JSON.parse(row.payload_json),
+    );
+    if (!payload.success) continue;
+    index.set(payload.data.strategyId, {
+      decisionId: row.id,
+      sequence: row.sequence,
+      absorbedStrategyIds: payload.data.absorbedStrategyIds ?? [],
+      setup: payload.data.setup ?? null,
+      mistakes: payload.data.mistakes,
+      tags: payload.data.tags,
+    });
+  }
+  return index;
 }

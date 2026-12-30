@@ -16,11 +16,14 @@ import {
 import { DataQuality } from "./DataQuality.js";
 import { DetailTable } from "./DetailTable.js";
 import { ExportButton } from "./ExportButton.js";
+import { Income } from "./Income.js";
 import { Insights } from "./Insights.js";
 import { Overview } from "./Overview.js";
+import { PositionBoard } from "./PositionBoard.js";
 import {
   type DashboardView,
   dashboardHref,
+  latestActivityPeriod,
   localToday,
   readDashboardQuery,
 } from "./query.js";
@@ -88,17 +91,52 @@ export function DashboardPage({
   const state = readDashboardQuery(search, view, localToday());
   const remote = useAnalytics(state.query, !state.error);
   const data = remote.status === "ready" ? remote.data : null;
+  // While a refetch is in flight `data` is the previous scope's result: fine
+  // to keep on screen, never to derive the next URL from.
+  const settled = remote.refreshing ? null : data;
+  const [openedLatest, setOpenedLatest] = useState<string | null>(null);
+  const latest =
+    view === "reports" && settled
+      ? latestActivityPeriod(state, {
+          latestActivityDate: settled.options.latestActivityDate,
+          hasActivity:
+            settled.transactions.executions > 0 ||
+            settled.performance.closed > 0,
+        })
+      : null;
+  const periodKey = `${state.query.from}|${state.query.to}`;
   useEffect(() => {
-    if (data?.filters.currency && !state.query.currency) {
-      const href = dashboardHref(view, {
-        ...state,
-        query: { ...state.query, currency: data.filters.currency },
-      });
-      window.history.replaceState({}, "", href);
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    }
-  }, [data, state, view]);
+    const replace = (href: string) => navigate(href, { replace: true });
+    if (latest) {
+      const { implicitPeriod: _default, ...chosen } = state;
+      setOpenedLatest(`${latest.from}|${latest.to}`);
+      replace(
+        dashboardHref(view, {
+          ...chosen,
+          preset: "custom",
+          query: {
+            ...state.query,
+            ...latest,
+            currency: state.query.currency ?? settled?.filters.currency,
+          },
+        }),
+      );
+    } else if (settled?.filters.currency && !state.query.currency)
+      replace(
+        dashboardHref(view, {
+          ...state,
+          query: { ...state.query, currency: settled.filters.currency },
+        }),
+      );
+  }, [settled, latest, state, view]);
+  // Moving an empty default report to the latest active month is one load
+  // from the reader's point of view, so the empty month is never shown.
+  const openingLatest =
+    latest !== null || (remote.refreshing && openedLatest === periodKey);
   const openPositions = view === "open-positions";
+  const income = view === "income";
+  // Cash rows are not trades: trade-only figures and exports do not apply.
+  const tradeFigures = !openPositions && !income;
   const exportDataset =
     openPositions || state.detail.kind === "strategies"
       ? "strategies"
@@ -140,15 +178,7 @@ export function DashboardPage({
     remote.reload();
   }
   const controls = (
-    <>
-      {data?.buildId && exportQuery?.success && (
-        <ExportButton
-          key={search}
-          query={exportQuery.data}
-          dataset={exportDataset}
-          onRefresh={refreshAnalytics}
-        />
-      )}
+    <div className="dashboard-controls">
       {data?.buildId !== null && (
         <DashboardFilters
           key={`${state.query.from}|${state.query.to}`}
@@ -157,7 +187,15 @@ export function DashboardPage({
           data={data}
         />
       )}
-    </>
+      {data?.buildId && !income && exportQuery?.success && (
+        <ExportButton
+          key={search}
+          query={exportQuery.data}
+          dataset={exportDataset}
+          onRefresh={refreshAnalytics}
+        />
+      )}
+    </div>
   );
   return (
     <section
@@ -184,6 +222,7 @@ export function DashboardPage({
             "open-positions",
             "analysis",
             "insights",
+            "income",
             "reports",
           ] as const
         ).map((v) => (
@@ -200,7 +239,9 @@ export function DashboardPage({
                   ? "Analysis"
                   : v === "insights"
                     ? "Insights"
-                    : "Reports"}
+                    : v === "income"
+                      ? "Income"
+                      : "Reports"}
           </Link>
         ))}
       </nav>
@@ -228,7 +269,7 @@ export function DashboardPage({
         <p role="alert" className="dashboard-warning">
           {state.error}
         </p>
-      ) : remote.status === "loading" ? (
+      ) : remote.status === "loading" || openingLatest ? (
         <div className="dashboard-loading">
           <Loading label="Loading analytics…" />
         </div>
@@ -243,9 +284,13 @@ export function DashboardPage({
         </ErrorPanel>
       ) : data ? (
         <>
-          {data.buildId && !openPositions && (
+          {remote.refreshing && (
+            <p className="dashboard-busy" role="status">
+              Updating…
+            </p>
+          )}
+          {data.buildId && tradeFigures && (
             <div className="dashboard-provenance">
-              <BuildBadge buildId={data.buildId} stale={data.stale} />
               <span>
                 {data.performance.eligible} / {data.performance.closed}{" "}
                 {data.filters.unit === "strategy"
@@ -255,9 +300,14 @@ export function DashboardPage({
                 {data.filters.basis === "broker" ? "broker" : "reconstructed"}{" "}
                 P&amp;L · {data.filters.currency ?? "No currency"}
               </span>
+              {data.stale && (
+                <span className="dashboard-stale">
+                  Out of date: inputs changed since these figures were built
+                </span>
+              )}
             </div>
           )}
-          {data.buildId && !openPositions && <DataQuality data={data} />}
+          {data.buildId && tradeFigures && <DataQuality data={data} />}
           {!data.buildId ? (
             <div className="dashboard-empty">
               <h3>No active build</h3>
@@ -268,19 +318,44 @@ export function DashboardPage({
               <Link to="/imports">Import trades</Link>
             </div>
           ) : (
-            <div data-testid="dashboard-content">
+            <div
+              data-testid="dashboard-content"
+              className={remote.refreshing ? "dashboard-refreshing" : undefined}
+              aria-busy={remote.refreshing}
+            >
               {view === "overview" ? (
                 <Overview data={data} />
               ) : openPositions ? (
                 openQuery?.success ? (
                   <>
+                    <PositionBoard
+                      query={{
+                        account: openQuery.data.account,
+                        currency: openQuery.data.currency,
+                        symbol: openQuery.data.symbol,
+                        underlying: openQuery.data.underlying,
+                        assetClass: openQuery.data.assetClass,
+                        asOf: localToday(),
+                        expectedBuildId: openQuery.data.expectedBuildId,
+                      }}
+                      ignoredFilters={[
+                        ...(openQuery.data.tag ||
+                        openQuery.data.setup ||
+                        openQuery.data.mistake
+                          ? ["Tags"]
+                          : []),
+                        ...(openQuery.data.strategyType
+                          ? ["Strategy type"]
+                          : []),
+                        ...(openQuery.data.campaignId ? ["Campaign"] : []),
+                      ]}
+                    />
                     <DetailTable
                       query={openQuery.data}
                       view="open-positions"
                       currencies={data.options.currencies}
                       onRefresh={remote.reload}
                     />
-                    <BuildBadge buildId={data.buildId} stale={data.stale} />
                     <DataQuality data={data} />
                   </>
                 ) : (
@@ -288,6 +363,24 @@ export function DashboardPage({
                     Invalid position filters. Reset filters to continue.
                   </p>
                 )
+              ) : income ? (
+                <>
+                  <p className="dashboard-muted">
+                    Income follows the account, currency and date filters only.
+                  </p>
+                  <Income
+                    query={{
+                      ...(data.filters.account
+                        ? { account: data.filters.account }
+                        : {}),
+                      ...(data.filters.currency
+                        ? { currency: data.filters.currency }
+                        : {}),
+                      ...(data.filters.from ? { from: data.filters.from } : {}),
+                      ...(data.filters.to ? { to: data.filters.to } : {}),
+                    }}
+                  />
+                </>
               ) : view === "insights" ? (
                 <Insights data={data} refresh={refreshAnalytics} />
               ) : view === "analysis" ? (
@@ -300,6 +393,12 @@ export function DashboardPage({
                 <Reports data={data} drafts={reportDrafts} />
               )}
             </div>
+          )}
+          {data.buildId && (
+            <footer className="dashboard-meta">
+              <BuildBadge buildId={data.buildId} stale={data.stale} />
+              <span>Figures generated {data.generatedAt.slice(0, 10)}</span>
+            </footer>
           )}
         </>
       ) : null}

@@ -1,24 +1,28 @@
-import { lazy, Suspense, useMemo, useState } from "react";
-import { ApplyRecommendedButton, ConnectionRow } from "./ConnectionRows.js";
 import {
-  type ConnectionData,
-  type ConnectionSection,
-  commonConnectionTargets,
-  connectionSections,
-} from "./connection-batch.js";
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { applyAllLabel } from "./ConnectionRows.js";
+import { type ConnectionData, connectionSections } from "./connection-batch.js";
+import type { PositionGroup } from "./connection-guidance.js";
 import {
-  groupPlan,
-  type PositionGroup,
-  positionGroups,
-} from "./connection-guidance.js";
-import type { ConnectionGroup } from "./connections.js";
+  CONNECTION_STEP,
+  CONNECTIONS_ANCHOR,
+  focusFromHash,
+  plural,
+  type QueueSummary,
+  queueSummary,
+  recommendedPositions,
+  recommendedTotals,
+  stepSections,
+} from "./connection-queue.js";
+import { UnderlyingConnections } from "./UnderlyingConnections.js";
 import "./connections.css";
-
-const BatchConnectionDialog = lazy(() =>
-  import("./BatchConnectionDialog.js").then((m) => ({
-    default: m.BatchConnectionDialog,
-  })),
-);
 
 const ApplyRecommendedDialog = lazy(() =>
   import("./ApplyRecommendedDialog.js").then((m) => ({
@@ -26,219 +30,235 @@ const ApplyRecommendedDialog = lazy(() =>
   })),
 );
 
+/** Underlying shortcuts shown before the rest is summarised as a count. */
+const SUMMARY_CHIPS = 30;
+
 export function useConnectionSelection() {
   return useState<Set<string>>(new Set());
 }
 type Selection = ReturnType<typeof useConnectionSelection>;
 
-function UnderlyingConnections({
-  section,
-  selection,
-  data,
-  onChanged,
+export interface QueueView {
+  open: boolean;
+  /** Section key the queue is narrowed to, or null for every underlying. */
+  focus: string | null;
+  limit: number;
+}
+
+/** Lift this to the page so the queue keeps its place across data refreshes. */
+export function useConnectionQueueView(defaultOpen = false) {
+  return useState<QueueView>({
+    open: defaultOpen,
+    focus: null,
+    limit: CONNECTION_STEP,
+  });
+}
+type View = ReturnType<typeof useConnectionQueueView>;
+
+function UnderlyingSummary({
+  summary,
+  view,
+  onFocus,
 }: {
-  section: ConnectionSection;
-  selection: Selection;
-  data: ConnectionData;
-  onChanged: () => void;
+  summary: QueueSummary;
+  view: QueueView;
+  onFocus: (key: string) => void;
 }) {
-  const [selected, setSelected] = selection;
-  const [applying, setApplying] = useState<PositionGroup | null>(null);
-  const [mode, setMode] = useState<"connect" | "separate" | null>(null);
-  const eligible = section.groups.filter((g) => g.canReviewWhole);
-  const groups = eligible.filter((g) => selected.has(g.key));
-  const allSelected =
-    eligible.length > 0 && eligible.every((g) => selected.has(g.key));
-  const disabled = data.stale || data.rebuildRequired || !data.buildId;
-  const candidates = commonConnectionTargets(groups);
-  const positions = useMemo(
-    () =>
-      section.groups.some(groupPlan) ? positionGroups(section, data) : null,
-    [section, data],
-  );
-  const toggle = (key: string, checked: boolean) =>
-    setSelected((previous) => {
-      const next = new Set(previous);
-      if (checked) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-  const rows = (list: ConnectionGroup[]) => (
-    <ul className="connection-selection-list">
-      {list.map((group) => (
-        <ConnectionRow
-          key={group.key}
-          group={group}
-          data={data}
-          checked={group.canReviewWhole && selected.has(group.key)}
-          disabled={disabled}
-          onToggle={(checked) => toggle(group.key, checked)}
-        />
-      ))}
-    </ul>
-  );
+  const hidden = summary.underlyings.length - SUMMARY_CHIPS;
   return (
-    <section
-      className="connection-underlying"
-      aria-label={`${section.underlying} connection reviews`}
-    >
-      <h4>
-        {section.underlying}{" "}
-        <span className="connection-count">
-          {section.groups.length} connections
-        </span>
-      </h4>
-      <p className="muted">
-        Account {section.account} · {section.currency} · oldest first
-      </p>
-      <label className="connection-selection">
-        <input
-          type="checkbox"
-          checked={allSelected}
-          disabled={disabled || !eligible.length}
-          onChange={(e) => {
-            const checked = e.target.checked;
-            setSelected((previous) => {
-              const next = new Set(previous);
-              for (const group of eligible) {
-                if (checked) next.add(group.key);
-                else next.delete(group.key);
-              }
-              return next;
-            });
-          }}
-        />
-        Select all {section.underlying} connections
-      </label>
-      {positions
-        ? positions.map((position) => (
-            <div
-              key={position.lifecycleId ?? "choice"}
-              className="connection-position"
-            >
-              <h5>{position.title}</h5>
-              {rows(position.groups)}
-              <ApplyRecommendedButton
-                position={position}
-                data={data}
-                disabled={disabled}
-                onApply={() => setApplying(position)}
-              />
-            </div>
-          ))
-        : rows(section.groups)}
-      <p className="muted">
-        {groups.length} selected. Include earlier related connections when
-        connecting calls to the same share lifecycle.
-      </p>
-      {!!groups.length && !candidates.length && (
-        <p className="muted">
-          These connections have no common eligible share lifecycle. Choose a
-          smaller selection or review them individually.
-        </p>
+    <ul className="connection-summary" aria-label="Connections by underlying">
+      {summary.underlyings.slice(0, SUMMARY_CHIPS).map((u) => (
+        <li key={u.key}>
+          <button
+            type="button"
+            className="connection-chip"
+            aria-pressed={view.open && view.focus === u.key}
+            aria-label={`Review ${u.label}: ${plural(u.count, "connection")}`}
+            onClick={() => onFocus(u.key)}
+          >
+            {u.label} <span className="connection-count">{u.count}</span>
+          </button>
+        </li>
+      ))}
+      {hidden > 0 && (
+        <li className="muted">+{plural(hidden, "more underlying")}</li>
       )}
-      <div className="connection-card-actions">
-        <button
-          type="button"
-          className="primary"
-          disabled={disabled || !groups.length || !candidates.length}
-          onClick={() => setMode("connect")}
-        >
-          Connect selected
-        </button>
-        <button
-          type="button"
-          className="secondary"
-          disabled={disabled || !groups.length}
-          onClick={() => setMode("separate")}
-        >
-          Keep selected separate
-        </button>
-      </div>
-      {applying && (
-        <Suspense fallback={<p role="status">Loading connection review…</p>}>
-          <ApplyRecommendedDialog
-            data={data}
-            position={applying}
-            onDismiss={(refresh) => {
-              setApplying(null);
-              if (refresh) onChanged();
-            }}
-          />
-        </Suspense>
-      )}
-      {mode && (
-        <Suspense fallback={<p role="status">Loading connection review…</p>}>
-          <BatchConnectionDialog
-            data={data}
-            groups={groups}
-            separate={mode === "separate"}
-            onDismiss={(refresh, savedKeys) => {
-              setMode(null);
-              if (savedKeys.length)
-                setSelected((previous) => {
-                  const next = new Set(previous);
-                  for (const key of savedKeys) next.delete(key);
-                  return next;
-                });
-              if (refresh) onChanged();
-            }}
-          />
-        </Suspense>
-      )}
-    </section>
+    </ul>
   );
 }
 
 export function ConnectionQueue({
   data,
   selection,
+  view,
+  defaultOpen = false,
   onChanged = () => {},
 }: {
   data: ConnectionData;
   selection?: Selection;
+  view?: View;
+  /** Open on pages where the queue is the primary content. */
+  defaultOpen?: boolean;
   onChanged?: () => void;
 }) {
   const localSelection = useConnectionSelection();
-  const [shown, setShown] = useState(10);
+  const localView = useConnectionQueueView(defaultOpen);
+  const [state, setState] = view ?? localView;
+  const [applying, setApplying] = useState<PositionGroup[] | null>(null);
+  const panelId = useId();
   const sections = useMemo(() => connectionSections(data), [data]);
+  const summary = useMemo(() => queueSummary(sections), [sections]);
+  const recommended = useMemo(
+    () => recommendedPositions(sections, data),
+    [sections, data],
+  );
+  // Deep links: `#connections` opens the queue, `#connections-XYZ` opens it on
+  // that underlying. Followed on arrival and on later fragment changes only,
+  // so a data refresh does not undo what the reader chose since.
+  const latest = useRef(sections);
+  latest.current = sections;
+  useEffect(() => {
+    const follow = () => {
+      const target = focusFromHash(window.location.hash, latest.current);
+      if (!target) return;
+      setState((previous) => ({
+        ...previous,
+        open: true,
+        focus: target.key,
+        limit: CONNECTION_STEP,
+      }));
+      document.getElementById(CONNECTIONS_ANCHOR)?.scrollIntoView();
+    };
+    follow();
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, [setState]);
   if (!sections.length) return null;
-  const groups = sections.flatMap((s) => s.groups);
-  const affected = new Set(groups.flatMap((g) => g.affectedIds)).size;
+  const disabled = data.stale || data.rebuildRequired || !data.buildId;
+  const step = stepSections(sections, state.focus, state.limit);
+  const focused =
+    state.focus !== null && sections.some((s) => s.key === state.focus)
+      ? summary.underlyings.find((u) => u.key === state.focus)
+      : undefined;
+  const totals = recommendedTotals(recommended.ready);
+  const focus = (key: string) =>
+    setState((previous) =>
+      previous.open && previous.focus === key
+        ? { ...previous, focus: null, limit: CONNECTION_STEP }
+        : { open: true, focus: key, limit: CONNECTION_STEP },
+    );
   return (
     <section
+      id={CONNECTIONS_ANCHOR}
       className="connection-queue"
       aria-label="Trade connections to review"
     >
       <span className="connection-eyebrow">TRADE CONNECTIONS</span>
       <h3>
-        {groups.length}{" "}
-        {groups.length === 1 ? "connection needs" : "connections need"} review ·
-        affects {affected} lifecycles
+        {summary.total}{" "}
+        {summary.total === 1 ? "connection needs" : "connections need"} review ·
+        affects {plural(summary.affected, "lifecycle")}
       </h3>
       <p className="muted">
-        Select connections for one underlying and resolve them together, oldest
-        first.
+        A connection decides whether a short call belongs with shares you hold.
+        Choose an underlying to review its connections.
       </p>
-      <p className="muted">
-        A share position covers one short call per 100 shares at a time. Calls
-        are connected oldest first; a call sold while the shares were already
-        covering another call, or kept open after the shares were sold, is kept
-        separate.
-      </p>
-      {sections.slice(0, shown).map((section) => (
-        <UnderlyingConnections
-          key={`${data.buildId}:${section.key}`}
-          selection={selection ?? localSelection}
-          section={section}
-          data={data}
-          onChanged={onChanged}
-        />
-      ))}
-      {sections.length > shown && (
-        <button type="button" onClick={() => setShown((n) => n + 10)}>
-          Show more connection groups ({sections.length - shown} remaining)
+      <UnderlyingSummary summary={summary} view={state} onFocus={focus} />
+      <div className="connection-card-actions">
+        <button
+          type="button"
+          aria-expanded={state.open}
+          aria-controls={panelId}
+          onClick={() =>
+            setState((previous) => ({ ...previous, open: !previous.open }))
+          }
+        >
+          {state.open ? "Hide connection reviews" : "Show connection reviews"}
         </button>
+        {recommended.ready.length > 0 && (
+          <button
+            type="button"
+            className="primary"
+            disabled={disabled}
+            onClick={() => setApplying(recommended.ready)}
+          >
+            {applyAllLabel(totals)}
+          </button>
+        )}
+      </div>
+      {recommended.ready.length > 0 && (
+        <p className="muted">
+          You review the full list and its impact before anything is saved.
+          {recommended.waiting > 0 &&
+            ` ${plural(recommended.waiting, "connection")} ${recommended.waiting === 1 ? "needs" : "need"} your own decision and ${recommended.waiting === 1 ? "is" : "are"} left unchanged.`}
+        </p>
+      )}
+      {state.open && (
+        <div id={panelId}>
+          <p className="muted">
+            Select connections for one underlying and resolve them together,
+            oldest first.
+          </p>
+          <p className="muted">
+            A share position covers one short call per 100 shares at a time.
+            Calls are connected oldest first; a call sold while the shares were
+            already covering another call, or kept open after the shares were
+            sold, is kept separate.
+          </p>
+          {focused && (
+            <p>
+              Showing {focused.label} only.{" "}
+              <button
+                type="button"
+                onClick={() =>
+                  setState((previous) => ({
+                    ...previous,
+                    focus: null,
+                    limit: CONNECTION_STEP,
+                  }))
+                }
+              >
+                Show all underlyings
+              </button>
+            </p>
+          )}
+          {step.visible.map(({ section, groups }) => (
+            <UnderlyingConnections
+              key={`${data.buildId}:${section.key}`}
+              selection={selection ?? localSelection}
+              section={section}
+              visible={groups}
+              data={data}
+              onChanged={onChanged}
+            />
+          ))}
+          {step.remaining > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                setState((previous) => ({
+                  ...previous,
+                  limit: previous.limit + CONNECTION_STEP,
+                }))
+              }
+            >
+              Show {Math.min(CONNECTION_STEP, step.remaining)} more (
+              {step.remaining} remaining)
+            </button>
+          )}
+        </div>
+      )}
+      {applying && (
+        <Suspense fallback={<p role="status">Loading connection review…</p>}>
+          <ApplyRecommendedDialog
+            data={data}
+            positions={applying}
+            onDismiss={(refresh) => {
+              setApplying(null);
+              if (refresh) onChanged();
+            }}
+          />
+        </Suspense>
       )}
     </section>
   );

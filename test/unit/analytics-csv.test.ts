@@ -85,6 +85,9 @@ describe("analytics CSV", () => {
       "filterUnderlying",
       "filterAssetClass",
       "filterStrategyType",
+      "filterTag",
+      "filterSetup",
+      "filterMistake",
       "scope",
       "outcome",
       "groupBy",
@@ -93,7 +96,7 @@ describe("analytics CSV", () => {
       "coverageKnown",
       "coverageTotal",
     ]);
-    expect(all.every((r: string[]) => r.length === 26)).toBe(true);
+    expect(all.every((r: string[]) => r.length === 29)).toBe(true);
     expect(
       all.some((r: string[]) => r[2] === "pnl" && r[3] === "10456.24"),
     ).toBe(true);
@@ -240,5 +243,56 @@ it("exports transaction details without evaluating unrelated closed performance"
     groupBy: "event",
     group: "trade",
     scope: "closed",
+  });
+});
+
+describe("analytics CSV tag filters", () => {
+  const tagged = () => {
+    const s = performanceFixture();
+    const first = s.projection.strategies[0]?.id ?? "";
+    return {
+      ...s,
+      strategyTags: new Map([
+        [first, { setup: "wheel", mistakes: ["fomo"], tags: ["earnings"] }],
+      ]),
+    };
+  };
+  const summary = (filters: Record<string, string>) =>
+    parse(
+      serializeAnalyticsCsv(
+        tagged(),
+        parseExportQuery({
+          unit: "strategy",
+          currency: "USD",
+          dataset: "summary",
+          ...filters,
+        }),
+      ).csv,
+      { columns: true },
+    ) as Record<string, string>[];
+
+  it("breaks the summary down by setup, mistake category and tag", () => {
+    const rows = summary({});
+    for (const [section, key] of [
+      ["byTag", "value:earnings"],
+      ["bySetup", "value:wheel"],
+      ["byMistake", "value:fomo"],
+    ])
+      expect(
+        rows.filter((r) => r.section === section && r.key === key),
+      ).not.toHaveLength(0);
+  });
+
+  it("applies the tag filters and records them", () => {
+    const rows = summary({ tag: "earnings", setup: "wheel", mistake: "fomo" });
+    expect(rows[0]).toMatchObject({
+      filterTag: "earnings",
+      filterSetup: "wheel",
+      filterMistake: "fomo",
+    });
+    expect(
+      rows.find((r) => r.section === "performance" && r.metric === "closed")
+        ?.value,
+    ).toBe("1");
   });
 });

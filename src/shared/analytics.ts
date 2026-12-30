@@ -7,6 +7,7 @@ export function validDay(value: string): boolean {
   );
 }
 const Day = z.string().refine(validDay, "Use a valid YYYY-MM-DD date.");
+const TagFilter = z.string().trim().min(1).max(60).optional();
 const Fields = {
   unit: z.enum(["lifecycle", "strategy"]).default("lifecycle"),
   campaignId: z.string().min(1).optional(),
@@ -19,6 +20,10 @@ const Fields = {
   underlying: z.string().min(1).optional(),
   strategyType: z.string().min(1).optional(),
   assetClass: z.string().min(1).optional(),
+  /** Per-trade labels; `__untagged__` selects trades without one. */
+  tag: TagFilter,
+  setup: TagFilter,
+  mistake: TagFilter,
 };
 const Drill = {
   scope: z
@@ -253,6 +258,28 @@ export const AnalyticsResponseSchema = ProvenanceSchema.extend({
     underlyings: z.array(z.object({ key: z.string(), label: z.string() })),
     strategyTypes: z.array(z.string()),
     assetClasses: z.array(z.string()),
+    /** Contracts held right now, for the Open Positions symbol filter. */
+    openHoldings: z
+      .array(
+        z.object({
+          symbol: z.string(),
+          underlying: z.string(),
+          expiry: z.string().nullable(),
+          strike: Amount,
+          putCall: z.enum(["P", "C"]).nullable(),
+        }),
+      )
+      .default([]),
+    /** Latest close or execution date in scope, ignoring the period. */
+    latestActivityDate: z.string().nullable().default(null),
+    /** Per-trade labels in use; absent when tag analytics are unavailable. */
+    tags: z
+      .object({
+        setups: z.array(z.string()),
+        mistakes: z.array(z.string()),
+        tags: z.array(z.string()),
+      })
+      .optional(),
   }),
   performance: PerformanceSummarySchema,
   realizedPnl: RealizedPnlSummarySchema.optional(),
@@ -261,6 +288,14 @@ export const AnalyticsResponseSchema = ProvenanceSchema.extend({
   monthly: z.array(MonthlyRowSchema),
   byStrategyType: z.array(GroupRowSchema),
   byUnderlying: z.array(GroupRowSchema),
+  /**
+   * Closed trades by per-trade label. A trade with several labels is counted
+   * in each group, so these rows overlap and do not sum to the total. Absent
+   * when tag analytics are unavailable.
+   */
+  byTag: z.array(GroupRowSchema).optional(),
+  bySetup: z.array(GroupRowSchema).optional(),
+  byMistake: z.array(GroupRowSchema).optional(),
   recent: z.array(StrategyResultSchema),
   best: z.array(StrategyResultSchema),
   worst: z.array(StrategyResultSchema),

@@ -5,26 +5,31 @@ import {
   type GroupRow,
 } from "../../shared/analytics.js";
 import { formatMoney } from "../../shared/money.js";
+import { assetClassLabel, enumLabel } from "../labels.js";
 import { Link, navigate, useLocation } from "../navigation.js";
 import { AnalyticsChart } from "./Charts.js";
 import { DetailTable } from "./DetailTable.js";
-import { Overview } from "./Overview.js";
+import { KpiCards } from "./KpiCards.js";
 import {
+  changeDashboard,
   dashboardHref,
   detailHref,
   localToday,
   readDashboardQuery,
 } from "./query.js";
+import { TagBreakdown } from "./TagBreakdown.js";
 export function ContributionBars({
   title,
   rows,
   currency,
   onSelect,
+  formatLabel = (label) => label,
 }: {
   title: string;
   rows: readonly GroupRow[];
   currency: string;
   onSelect: ((key: string) => void) | undefined;
+  formatLabel?: ((label: string) => string) | undefined;
 }) {
   const max = rows.reduce(
     (m, r) => Decimal.max(m, new Decimal(r.pnl ?? 0).abs()),
@@ -43,7 +48,7 @@ export function ContributionBars({
           key={r.key}
           onClick={() => onSelect?.(r.key)}
         >
-          <span>{r.label}</span>
+          <span>{formatLabel(r.label)}</span>
           <span className="dashboard-contribution-track">
             <span
               className={
@@ -111,7 +116,9 @@ export function Analysis({
           <div className="dashboard-detail-bar">
             <Link to={back}>Back to analysis</Link>
             <span>
-              {state.detail.outcome ? `Outcome: ${state.detail.outcome}` : ""}
+              {state.detail.outcome
+                ? `Outcome: ${enumLabel(state.detail.outcome)}`
+                : ""}
               {state.detail.date && (
                 <>
                   Trades for {state.detail.date}
@@ -160,10 +167,19 @@ export function Analysis({
               </Link>
             ))}
           </div>
-          <Overview data={data} />
+          <KpiCards data={data} />
+          <p className="dashboard-muted dashboard-analysis-pointer">
+            Equity curve, monthly results, breakdown tables and recent trades
+            for this selection are on the{" "}
+            <Link to={dashboardHref("overview", { ...state, detail: {} })}>
+              Overview
+            </Link>
+            .
+          </p>
           <div className="dashboard-two-column">
             <AnalyticsChart
               title="Realized drawdown"
+              seriesLabel="Drawdown from peak realized P&L"
               currency={currency}
               points={data.daily.map((p) => ({
                 key: p.date,
@@ -202,6 +218,7 @@ export function Analysis({
             <ContributionBars
               title="Strategy contributions"
               rows={data.byStrategyType}
+              formatLabel={enumLabel}
               currency={currency}
               onSelect={(group) =>
                 navigate(
@@ -228,6 +245,12 @@ export function Analysis({
               }
             />
           </div>
+          <TagBreakdown
+            data={data}
+            onFilter={(patch) =>
+              navigate(dashboardHref("analysis", changeDashboard(state, patch)))
+            }
+          />
         </>
       ) : (
         <>
@@ -273,6 +296,7 @@ export function Analysis({
           <div className="dashboard-two-column">
             <AnalyticsChart
               title="Monthly executions"
+              seriesLabel="Executions"
               currency="executions"
               valueType="count"
               points={chartPoints("executions")}
@@ -280,6 +304,7 @@ export function Analysis({
             />
             <AnalyticsChart
               title="Monthly trading cashflow"
+              signLabels={["Net inflow", "Net outflow"]}
               currency={currency}
               points={chartPoints("netCash")}
               variant="bar"
@@ -299,13 +324,17 @@ export function Analysis({
               <AnalyticsChart
                 key={groupBy}
                 title={title}
+                seriesLabel="Executions"
                 currency="executions"
                 valueType="count"
                 pointUnit="categories"
                 variant="bar"
                 points={rows.map((r) => ({
                   key: r.key,
-                  label: r.label,
+                  label:
+                    groupBy === "assetClass"
+                      ? assetClassLabel(r.label)
+                      : enumLabel(r.label),
                   value: String(r.count),
                 }))}
                 onSelect={(group) =>

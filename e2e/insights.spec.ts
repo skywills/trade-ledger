@@ -86,6 +86,20 @@ test("compares builds, checks quality and retrieves saved reports after reload",
   await expect(
     page.getByRole("heading", { name: "Wheel performance" }),
   ).toBeVisible();
+  // The only closed short option here is one leg of a spread, so seller
+  // metrics stay unavailable and the exclusion is explained.
+  const selling = page.getByRole("region", { name: "Selling options" });
+  await expect(selling.getByText("Return on collateral", { exact: true })).toBeVisible();
+  await expect(selling.getByText("Annualised yield")).toBeVisible();
+  await expect(selling.getByText("Premium capture")).toBeVisible();
+  await expect(selling.getByText("Fee drag")).toBeVisible();
+  await expect(selling).toContainText(
+    "Covers 0 of 1 closed short option trades.",
+  );
+  await expect(selling).toContainText("used more than one contract");
+  await expect(selling).toContainText(
+    "No closed single-leg short options in this selection.",
+  );
   await expect(
     page.getByRole("table", { name: "Review discipline" }),
   ).toBeVisible();

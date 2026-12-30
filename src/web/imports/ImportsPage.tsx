@@ -1,13 +1,11 @@
-import { type DragEvent, useRef, useState } from "react";
+import { type DragEvent, useEffect, useRef, useState } from "react";
 import {
   BuildResponseSchema,
   CommitResponseSchema,
-  type ImportPreview,
   ImportRowsEnvelope,
   ImportRowViewSchema,
   ImportSummarySchema,
   ImportsEnvelope,
-  PreviewResponseSchema,
   pollJob,
   request,
   requestJson,
@@ -21,10 +19,22 @@ import {
   PageLinks,
   pageNumber,
   TableScroll,
+  Timestamp,
 } from "../components.js";
+import { enumLabel } from "../labels.js";
 import { Link, useQuery } from "../navigation.js";
-
+import { formatDateRange } from "../timestamps.js";
+import { useUnsavedGuard } from "../unsaved.js";
+import { FlexFetchPanel } from "./FlexFetchPanel.js";
+import type { FlexStagedPreview } from "./flex-api.js";
 import { ImportChanges } from "./ImportChanges.js";
+import {
+  accountsLabel,
+  awaitingFirstListing,
+  type ScopedImportPreview,
+  ScopedPreviewResponseSchema,
+} from "./preview.js";
+import { importLeaveWarning, parseStagedPreview } from "./staged.js";
 
 function ImportRowDetail({
   importId,
@@ -50,7 +60,7 @@ function ImportRowDetail({
   return (
     <div data-testid="import-row-detail" className="row-detail">
       <h3>
-        Import row {row.rowNumber} · {row.kind}
+        Import row {row.rowNumber} · {enumLabel(row.kind)}
       </h3>
       {row.issues.length > 0 && (
         <section aria-label="Row issues">
@@ -58,7 +68,7 @@ function ImportRowDetail({
           <ul>
             {row.issues.map((issue) => (
               <li key={issue.key}>
-                {issue.severity} · {issue.code.replaceAll("_", " ")}
+                {enumLabel(issue.severity)} · {enumLabel(issue.code)}
               </li>
             ))}
           </ul>
@@ -123,7 +133,7 @@ function ImportRows({
                     </Link>
                   </td>
                   <td>{row.section ?? "—"}</td>
-                  <td>{row.kind}</td>
+                  <td>{enumLabel(row.kind)}</td>
                 </tr>
               ))}
             </tbody>
@@ -193,15 +203,63 @@ function ImportForm({ listPage }: { listPage: number }) {
   const [step, setStep] = useState<ImportStep>("idle");
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [previews, setPreviews] = useState<ImportPreview[]>([]);
+  const [previews, setPreviews] = useState<ScopedImportPreview[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, string>>({});
   const [result, setResult] = useState<string | null>(null);
   const [baseline, setBaseline] = useState<string | null | undefined>(null);
   const input = useRef<HTMLInputElement>(null);
   const [previewReady, setPreviewReady] = useState(false);
+  // A statement fetched from IBKR under review: it has a server-side preview
+  // but no File, so it is named here and committed by its preview id.
+  const [stagedName, setStagedName] = useState<string | null>(null);
+  const [flexOpened, setFlexOpened] = useState(false);
+  const [flexRevision, setFlexRevision] = useState(0);
+  const actions = useRef<HTMLParagraphElement>(null);
+  const names =
+    stagedName !== null ? [stagedName] : files.map((file) => file.name);
+  const pending = files.length > 0 || stagedName !== null;
+  const canConfirm =
+    files.length > 0 ||
+    (stagedName !== null && previews.every((entry) => entry.committable));
+  // Leaving before confirming drops the selection. A confirmed import keeps
+  // committing and rebuilding after navigation, so it never prompts.
+  const leaveWarning = importLeaveWarning({
+    busy,
+    fileCount: files.length,
+    staged: stagedName !== null,
+    done: result !== null,
+  });
+  useUnsavedGuard(leaveWarning !== null, leaveWarning ?? undefined);
+  useEffect(() => {
+    if (stagedName !== null)
+      actions.current?.scrollIntoView({ block: "center" });
+  }, [stagedName]);
+
+  function onReviewStaged(fetched: FlexStagedPreview) {
+    const staged = parseStagedPreview(fetched);
+    setFiles([]);
+    if (input.current) input.current.value = "";
+    setOutcomes({});
+    setResult(null);
+    if (!staged.ok) {
+      setStagedName(null);
+      setPreviews([]);
+      setPreviewReady(false);
+      setError(staged.message);
+      return;
+    }
+    setStagedName(staged.filename);
+    setPreviews([staged.preview]);
+    setPreviewReady(true);
+    setError(
+      staged.preview.committable
+        ? null
+        : "The fetched statement has errors and cannot be imported. Correct the Flex query in Client Portal and fetch it again.",
+    );
+  }
 
   async function onConfirm(previewOnly = false) {
-    if (files.length === 0) return;
+    if (!canConfirm) return;
     const signal = jobSignal();
     setBusy(true);
     setError(null);
@@ -214,13 +272,15 @@ function ImportForm({ listPage }: { listPage: number }) {
     try {
       setStep("uploading");
       let entries = previews;
-      if (!previewReady) {
+      // A fetched statement is already previewed on the server; a retry after
+      // a failed commit reuses that preview instead of uploading anything.
+      if (!previewReady && stagedName === null) {
         setPreviews([]);
         const form = new FormData();
         for (const file of files) form.append("files", file);
         const previewResponse = await requestMultipart(
           "/api/imports/preview",
-          PreviewResponseSchema,
+          ScopedPreviewResponseSchema,
           form,
         );
         signal.throwIfAborted();
@@ -243,7 +303,7 @@ function ImportForm({ listPage }: { listPage: number }) {
       }).catch(() => null);
       signal.throwIfAborted();
       for (const [index, entry] of entries.entries()) {
-        activeFile = files[index]?.name;
+        activeFile = names[index];
         const commit = await requestJson(
           `/api/imports/${encodeURIComponent(entry.id)}/commit`,
           CommitResponseSchema,
@@ -274,6 +334,8 @@ function ImportForm({ listPage }: { listPage: number }) {
         `Import complete. New files: ${confirmed - duplicates}. Already imported: ${duplicates}.`,
       );
       imports.reload();
+      // The fetch history now shows this statement as imported.
+      if (stagedName !== null) setFlexRevision((revision) => revision + 1);
     } catch (caught) {
       if (signal.aborted) return;
       const reason = caught instanceof Error ? caught.message : String(caught);
@@ -303,6 +365,7 @@ function ImportForm({ listPage }: { listPage: number }) {
         file.name.toLowerCase().endsWith(".csv") || file.type === "text/csv",
     );
     setPreviewReady(false);
+    setStagedName(null);
     setFiles(picked);
     setPreviews([]);
     setOutcomes({});
@@ -355,7 +418,7 @@ function ImportForm({ listPage }: { listPage: number }) {
           </ul>
         ) : null}
       </section>
-      <p className="action-row">
+      <p className="action-row" ref={actions}>
         {result ? (
           <button
             type="button"
@@ -370,7 +433,7 @@ function ImportForm({ listPage }: { listPage: number }) {
           </button>
         ) : (
           <>
-            {!previewReady && (
+            {!previewReady && stagedName === null && (
               <button
                 type="button"
                 disabled={busy || !files.length}
@@ -383,13 +446,13 @@ function ImportForm({ listPage }: { listPage: number }) {
               type="button"
               className="primary"
               onClick={() => onConfirm()}
-              disabled={busy || files.length === 0}
+              disabled={busy || !canConfirm}
             >
               Confirm import
             </button>
           </>
         )}
-        {files.length === 0 && !busy ? (
+        {!pending && !busy ? (
           <span className="muted">
             {" "}
             Choose at least one CSV file to continue.
@@ -398,8 +461,11 @@ function ImportForm({ listPage }: { listPage: number }) {
       </p>
       {previewReady && (
         <p role="status">
-          Preview ready. Review the counts and warnings below before confirming.
-          No files have been committed.
+          {stagedName !== null
+            ? `Fetched statement ${stagedName} is ready to review. `
+            : "Preview ready. "}
+          Review the counts and warnings below before confirming. No files have
+          been committed.
         </p>
       )}
       {busy ? (
@@ -472,7 +538,26 @@ function ImportForm({ listPage }: { listPage: number }) {
           <h3>{result ? "File results" : "Import preview"}</h3>
           {previews.map((preview, index) => (
             <div key={preview.id}>
-              <h4>{files[index]?.name}</h4>
+              <h4>{names[index]}</h4>
+              <p className="muted" data-testid="import-scope">
+                {accountsLabel(preview.accounts)} ·{" "}
+                {preview.activity ? (
+                  <>
+                    Activity{" "}
+                    <time
+                      dateTime={
+                        preview.activity.from === preview.activity.to
+                          ? preview.activity.from
+                          : `${preview.activity.from}/${preview.activity.to}`
+                      }
+                    >
+                      {formatDateRange(preview.activity)}
+                    </time>
+                  </>
+                ) : (
+                  "No dated activity found"
+                )}
+              </p>
               <p>
                 <span
                   className={`badge ${preview.committable ? "badge-success" : "badge-danger"}`}
@@ -500,6 +585,14 @@ function ImportForm({ listPage }: { listPage: number }) {
                   {preview.counts.quarantined} quarantined
                 </span>
               </p>
+              {preview.counts.quarantined > 0 && (
+                <p className="muted field-help">
+                  Quarantined rows are lines the importer could not recognise as
+                  a trade, cash entry or lot. They are kept with the file but
+                  left out of the journal; after importing, use View rows to
+                  inspect them.
+                </p>
+              )}
               <details>
                 <summary>Detected capabilities</summary>
                 <p>{preview.capabilities.join(", ") || "none"}</p>
@@ -508,7 +601,7 @@ function ImportForm({ listPage }: { listPage: number }) {
                 <ul>
                   {preview.issues.map((issue) => (
                     <li key={issue.key}>
-                      {issue.severity}: {issue.code}
+                      {enumLabel(issue.severity)}: {enumLabel(issue.code)}
                     </li>
                   ))}
                 </ul>
@@ -518,6 +611,29 @@ function ImportForm({ listPage }: { listPage: number }) {
         </div>
       ) : null}
 
+      <details
+        className="card"
+        data-testid="flex-fetch-disclosure"
+        onToggle={(event) => {
+          if (event.currentTarget.open) setFlexOpened(true);
+        }}
+      >
+        <summary>Fetch from IBKR (optional)</summary>
+        <p className="muted">
+          Uploading a CSV above always works. Fetching asks IBKR for the same
+          statement for you; it is off until you turn it on.
+        </p>
+        {flexOpened && (
+          <FlexFetchPanel
+            key={flexRevision}
+            {...(busy ? {} : { onReviewPreview: onReviewStaged })}
+            importHref={(importId) =>
+              `/imports?import=${encodeURIComponent(importId)}&listPage=${listPage}`
+            }
+          />
+        )}
+      </details>
+
       <h3>Committed imports</h3>
       {imports.status === "loading" ||
       (imports.data && imports.data.page !== listPage) ? (
@@ -526,6 +642,11 @@ function ImportForm({ listPage }: { listPage: number }) {
         <ErrorPanel
           message="Failed to load imports."
           onRetry={imports.reload}
+        />
+      ) : awaitingFirstListing(step, imports.data?.items.length ?? 0) ? (
+        <Loading
+          label="Building the journal… Your files will be listed here when the rebuild finishes."
+          testId="imports-building"
         />
       ) : !imports.data?.items.length ? (
         <p className="empty-state">
@@ -541,7 +662,9 @@ function ImportForm({ listPage }: { listPage: number }) {
                 <th>Filename</th>
                 <th>Status</th>
                 <th>Imported at</th>
-                <th>Hash</th>
+                <th title="Start of the file's SHA-256 fingerprint; identical files share it.">
+                  Hash
+                </th>
                 <th>Rows</th>
               </tr>
             </thead>
@@ -549,8 +672,10 @@ function ImportForm({ listPage }: { listPage: number }) {
               {(imports.data?.items ?? []).map((entry) => (
                 <tr key={entry.id}>
                   <td>{entry.filename}</td>
-                  <td>{entry.status}</td>
-                  <td>{entry.importedAt}</td>
+                  <td>{enumLabel(entry.status)}</td>
+                  <td>
+                    <Timestamp value={entry.importedAt} />
+                  </td>
                   <td>{entry.sha256.slice(0, 12)}</td>
                   <td>
                     <Link

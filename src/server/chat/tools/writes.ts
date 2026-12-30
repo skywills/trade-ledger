@@ -3,6 +3,7 @@ import { ALGORITHM_VERSION } from "../../builds/service.js";
 import { commitImport, readPreviewSummary } from "../../imports/service.js";
 import { LEDGER_PARSER_VERSION } from "../../ledger/normalize.js";
 import { startBackupJob } from "../../maintenance/backup-job.js";
+import { savePeriodReviewTool } from "./period-review.js";
 import {
   type ChatTool,
   type ChatToolContext,
@@ -122,5 +123,10 @@ function createBackupTool(ctx: ChatToolContext): ChatTool {
 
 /** Data-changing tools. nax-agent asks the person before every run. */
 export function writeTools(ctx: ChatToolContext): ChatTool[] {
-  return [commitImportTool(ctx), rebuildTool(ctx), createBackupTool(ctx)];
+  return [
+    commitImportTool(ctx),
+    rebuildTool(ctx),
+    createBackupTool(ctx),
+    savePeriodReviewTool(ctx),
+  ];
 }

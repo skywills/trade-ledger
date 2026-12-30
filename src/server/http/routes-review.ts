@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import {
   pageSlice,
   parsePageParams,
@@ -30,6 +31,48 @@ function readExpectedWatermark(store: Store, body: unknown): number {
   );
 }
 
+const MAX_FILTER_CODES = 20;
+const IssueCodeSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const CodeListSchema = z
+  .string()
+  .transform((value) => value.split(","))
+  .pipe(z.array(IssueCodeSchema).min(1).max(MAX_FILTER_CODES));
+
+/** `code` keeps only the listed issue codes; `excludeCode` leaves them out. */
+const ReviewFilterSchema = z
+  .object({
+    code: CodeListSchema.optional(),
+    excludeCode: CodeListSchema.optional(),
+  })
+  .refine(
+    (filter) => filter.code === undefined || filter.excludeCode === undefined,
+  );
+
+/** Which review entries a request asked for; everything when unfiltered. */
+function parseCodeFilter(query: unknown): (code: string) => boolean {
+  const record = (query ?? {}) as Record<string, unknown>;
+  const parsed = ReviewFilterSchema.safeParse({
+    code: record.code,
+    excludeCode: record.excludeCode,
+  });
+  if (!parsed.success)
+    throw new AppError(
+      "INVALID_INPUT",
+      "code and excludeCode take up to 20 comma-separated issue codes; send only one of them.",
+      400,
+    );
+  const { code, excludeCode } = parsed.data;
+  if (code !== undefined) {
+    const wanted = new Set(code);
+    return (candidate) => wanted.has(candidate);
+  }
+  if (excludeCode !== undefined) {
+    const unwanted = new Set(excludeCode);
+    return (candidate) => !unwanted.has(candidate);
+  }
+  return () => true;
+}
+
 /**
  * Review items and decision append routes. Decisions are validated against the
  * Task 6 schemas; stale or conflicting appends surface as 409 and duplicate
@@ -47,6 +90,7 @@ export async function registerReviewRoutes(
       ["key", "code", "severity"],
       "key",
     );
+    const wanted = parseCodeFilter(request.query);
     const { active, issues } = store.db.transaction(() => {
       const active = activeBuildMeta(store);
       return {
@@ -56,7 +100,12 @@ export async function registerReviewRoutes(
           : [],
       };
     })();
-    const all = sortWithAllowlist(groupReviewIssues(issues), sort, {
+    // Filter before paging so `total` and the page numbers describe exactly
+    // the entries the caller asked for.
+    const entries = groupReviewIssues(issues).filter((entry) =>
+      wanted(entry.code),
+    );
+    const all = sortWithAllowlist(entries, sort, {
       key: (entry) => entry.key,
       code: (entry) => entry.code,
       severity: (entry) => entry.severity,

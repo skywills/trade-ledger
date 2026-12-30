@@ -14,6 +14,7 @@ import {
   stageOriginalBytes,
   stagingRelativePath,
 } from "./files.js";
+import { summarizeImportScope } from "./preview-scope.js";
 
 export const FLEX_PARSER_VERSION = "flex-csv-1";
 export const IMPORT_PREVIEW_TTL_MS = 24 * 60 * 60 * 1000;
@@ -42,6 +43,10 @@ export interface ImportPreview {
   issues: Issue[];
   /** False only when parsing found file-level fatal errors; row quarantines never block a commit. */
   committable: boolean;
+  /** Distinct account ids on the file's executions and cash rows, sorted. */
+  accounts: string[];
+  /** Earliest and latest activity date in the file, or null when unreadable. */
+  activity: { from: string; to: string } | null;
 }
 
 export interface ImportCommitResult {
@@ -193,6 +198,9 @@ interface PreviewMeta {
   committable: boolean;
   timezone: string | null;
   importId?: Id;
+  /** Absent on previews staged before the scope was recorded. */
+  accounts?: string[];
+  activity?: ImportPreview["activity"];
 }
 
 interface PreviewRecord {
@@ -316,6 +324,8 @@ export function readPreviewSummary(
       counts: meta.counts,
       issues: meta.issues,
       committable: meta.committable,
+      accounts: meta.accounts ?? [],
+      activity: meta.activity ?? null,
     },
   };
 }
@@ -393,6 +403,7 @@ export async function previewImport(
     issues: parsed.issues.map((issue) => qualifyIssue(issue, previewId)),
     committable: !parsed.issues.some(hasFileLevelSource),
     timezone: input.timezone,
+    ...summarizeImportScope(parsed.rows),
   };
   const preview: ImportPreview = {
     id: previewId,
@@ -401,6 +412,8 @@ export async function previewImport(
     counts: meta.counts,
     issues: meta.issues,
     committable: meta.committable,
+    accounts: meta.accounts ?? [],
+    activity: meta.activity ?? null,
   };
 
   await write(store, () => {

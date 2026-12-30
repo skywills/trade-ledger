@@ -471,7 +471,8 @@ export async function runConnectionBatch(
 /**
  * Apply a position's recommended actions: keep the separate rows first, then
  * connect the rest to the position, building the second batch from the fresh
- * data the first run leaves behind. Throws on the first failure.
+ * data the first run leaves behind. Throws on the first failure; otherwise
+ * returns the journal state after the last save.
  */
 export async function applyRecommended(
   data: ConnectionData,
@@ -479,7 +480,7 @@ export async function applyRecommended(
   io: BatchIO = batchIO,
   onProgress: (message: string) => void = () => {},
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<ConnectionData> {
   const { connect, separate } = position.applicable;
   let current = data;
   if (separate.length) {
@@ -500,5 +501,7 @@ export async function applyRecommended(
       false,
     );
     await runConnectionBatch(batch, io, onProgress, signal);
+    current = batch.data;
   }
+  return current;
 }

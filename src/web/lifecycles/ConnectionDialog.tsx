@@ -16,6 +16,7 @@ import {
 import { Link } from "../navigation.js";
 import { LifecycleListSchema, rebuildLifecycles } from "./api.js";
 import { ConnectionImpact } from "./ConnectionImpact.js";
+import { plural } from "./connection-queue.js";
 import {
   type ConnectionGroup,
   connectionProposal,
@@ -24,6 +25,7 @@ import {
   tradeActionLabel,
 } from "./connections.js";
 import "./connections.css";
+import { enumLabel } from "../labels.js";
 
 export interface ConnectionContext {
   group: ConnectionGroup;
@@ -363,12 +365,12 @@ export function ConnectionDialog({
             <div className="connection-facts">
               <div>
                 <span>Short calls</span>
-                <strong>{group.contracts} contracts</strong>
+                <strong>{plural(group.contracts, "contract")}</strong>
                 <small>{group.instrument.symbol}</small>
               </div>
               <div>
                 <span>Coverage required</span>
-                <strong>{group.shares ?? "Unknown"} shares</strong>
+                <strong>{plural(group.shares ?? "Unknown", "share")}</strong>
                 <small>
                   {group.underlying} · {group.currency}
                 </small>
@@ -454,8 +456,9 @@ export function ConnectionDialog({
                   <li
                     key={`${m.lifecycleId}:${m.allocation.executionKey}:${m.allocation.role}`}
                   >
-                    {m.allocation.role}: {m.quantity} contracts · cash{" "}
-                    {m.netCash} {group.currency}
+                    {enumLabel(m.allocation.role)}:{" "}
+                    {plural(m.quantity, "contract")} · cash{" "}
+                    {formatMoney(m.netCash, group.currency)} {group.currency}
                     <br />
                     {m.allocation.executionKey}
                   </li>

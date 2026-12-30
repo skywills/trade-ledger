@@ -6,6 +6,7 @@ import {
   PerformanceInsightsSchema,
 } from "../../shared/performance-insights.js";
 import { ErrorPanel, Loading, TableScroll } from "../components.js";
+import { RollChainSummary } from "../journal/RollChain.js";
 import { queryString, useResource } from "./api.js";
 import { Calendar } from "./Calendar.js";
 import { rate } from "./KpiCards.js";
@@ -95,7 +96,9 @@ export function Insights({
       />
     );
   const info = remote.data;
-  if (!info) return <Loading label="Calculating insights…" />;
+  // A result kept from the previous build or scope is not this scope's.
+  if (!info || (remote.refreshing && info.buildId !== data.buildId))
+    return <Loading label="Calculating insights…" />;
   if (info.buildId !== data.buildId)
     return <ErrorPanel message="The active build changed." onRetry={refresh} />;
   const currency = data.filters.currency ?? "";
@@ -104,7 +107,10 @@ export function Insights({
     n === null ? "Unavailable" : new Decimal(n).toFixed(2) + suffix;
   const p = data.performance;
   return (
-    <>
+    <div
+      className={remote.refreshing ? "dashboard-refreshing" : undefined}
+      aria-busy={remote.refreshing}
+    >
       <div className="dashboard-kpis">
         {[
           [
@@ -173,7 +179,15 @@ export function Insights({
         </article>
       </div>
       <OptionsPanel data={info.options} currency={currency} />
+      <RollChainSummary
+        query={{
+          account: data.filters.account,
+          currency: data.filters.currency,
+          basis: data.filters.basis,
+          expectedBuildId: data.buildId,
+        }}
+      />
       <Trends reviews={info.reviews} />
-    </>
+    </div>
   );
 }

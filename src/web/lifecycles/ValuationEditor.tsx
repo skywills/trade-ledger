@@ -4,6 +4,7 @@ import { ValuationSnapshotSchema } from "../../shared/lifecycles.js";
 import type { Execution } from "../api.js";
 import type { SaveDecision } from "./api.js";
 import { contractLabel } from "./connection-guidance.js";
+import { plural } from "./connection-queue.js";
 export function ValuationEditor({
   lifecycle,
   openOnArrival,
@@ -117,7 +118,7 @@ export function ValuationEditor({
           {preview && (
             <div className="lifecycle-status">
               <p>
-                Save {positions.length} manual prices as of{" "}
+                Save {plural(positions.length, "manual price")} as of{" "}
                 {asOf.replace("T", " ")} UTC for {lifecycle.account} in{" "}
                 {lifecycle.currency}.
               </p>

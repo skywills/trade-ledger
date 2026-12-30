@@ -10,6 +10,7 @@ import {
 } from "../../shared/api.js";
 import { ApiError, requestJson, useJson } from "../api.js";
 import { ErrorPanel, Loading, TableScroll } from "../components.js";
+import { useUnsavedGuard } from "../unsaved.js";
 
 import { ModelConfiguration } from "./ModelConfiguration.js";
 
@@ -87,6 +88,13 @@ function buildPayload(draft: Draft): Record<string, unknown> {
   };
 }
 
+/** True when any field of the form differs from the values it started with. */
+export function isDraftDirty<T extends object>(draft: T, baseline: T): boolean {
+  return (Object.keys(baseline) as (keyof T)[]).some(
+    (key) => draft[key] !== baseline[key],
+  );
+}
+
 function compatibilityLabel(profile: ModelProfileView): string {
   const { compatibility } = profile;
   if (compatibility.status === "unchecked") return "Not verified";
@@ -109,6 +117,11 @@ export function ModelsPanel() {
 
   const profiles = models.data?.profiles ?? [];
   const defaultProfileId = models.data?.defaultProfileId ?? null;
+  const editing = profiles.find((entry) => entry.id === editingId);
+  useUnsavedGuard(
+    isDraftDirty(draft, editing ? draftFrom(editing) : EMPTY_DRAFT),
+    "This model profile has unsaved changes. Leave this page and discard them?",
+  );
 
   function update<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));

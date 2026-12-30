@@ -5,6 +5,7 @@ import { AppError } from "../../shared/errors.js";
 import { previewProposal } from "../ai/proposal-preview.js";
 import { ProposalSchema } from "../ai/proposals.js";
 import { checkBuild } from "../analytics/details.js";
+import { campaignDividends } from "../analytics/income.js";
 import { readAnalyticsSnapshot } from "../analytics/snapshot.js";
 import { decisionWatermark } from "../decisions/service.js";
 import { connectionExecutionKeys } from "../lifecycles/connection-executions.js";
@@ -205,6 +206,12 @@ export async function registerLifecycleRoutes(
   app.get("/api/campaigns/:id", (request) => {
     const { snapshot: s, meta } = snapshot(request);
     const { id } = request.params as { id: string };
-    return { ...meta, ...selectCampaignDetail(s, id) };
+    const detail = selectCampaignDetail(s, id);
+    return {
+      ...meta,
+      ...detail,
+      // Income beside realized P&L, never folded into it.
+      dividends: campaignDividends(s, detail.campaign, detail.cycles),
+    };
   });
 }

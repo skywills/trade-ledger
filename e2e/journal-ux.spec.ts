@@ -106,7 +106,7 @@ test("first visit, preview, phone metrics and source drilldown without a model",
   await expect(changes).toContainText("1 execution changed");
   await expect(
     changes.locator("dl div").filter({ hasText: "SIM-B" }).locator("dd"),
-  ).toHaveText("0");
+  ).toHaveText("0.00");
   const active = (await (await request.get("/api/imports")).json()).buildId;
   await page.getByRole("link", { name: "Compare retained builds" }).click();
   const evidence = page.getByRole("link", { name: /row 2 .new tab/ }).first();

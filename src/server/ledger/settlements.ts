@@ -24,7 +24,7 @@ interface Payment {
   problem: string | null;
 }
 
-function cashAmount(fields: Record<string, string>): string | null {
+export function cashAmount(fields: Record<string, string>): string | null {
   const amount = canonicalDecimal(fields.Amount);
   const debit = canonicalDecimal(fields.Debit);
   const credit = canonicalDecimal(fields.Credit);

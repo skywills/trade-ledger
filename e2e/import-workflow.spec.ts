@@ -35,6 +35,13 @@ test("a failed batch validation leaves all files uncommitted and can be retried"
   await expect(page.getByTestId("import-result")).toContainText(
     "Build complete",
   );
+  await expect(page.getByTestId("import-scope")).toContainText(
+    "Account SIM-A · Activity",
+  );
+  // The list shows a readable time and keeps the exact instant for machines.
+  await expect(
+    page.getByRole("table", { name: "Imports", exact: true }).locator("time"),
+  ).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
   await page.getByRole("link", { name: "View rows" }).click();
   await expect(page.getByRole("heading", { name: "spread.csv" })).toBeVisible();
 });
@@ -102,7 +109,7 @@ test("an import past the first page retains its filename, row issues, and return
   await page.reload();
   await expect(page.getByRole("heading", { name: filename })).toBeVisible();
   await expect(page.getByRole("region", { name: "Row issues" })).toContainText(
-    "unknown level of detail",
+    "Unknown level of detail",
   );
   await page.getByRole("link", { name: "← Imports" }).click();
   await expect(page.getByText("Page 2 of 2")).toBeVisible();

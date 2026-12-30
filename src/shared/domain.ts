@@ -1,3 +1,4 @@
+import type { CashEntry } from "./income.js";
 import type { LifecycleProjection } from "./lifecycles.js";
 export type Id = string;
 export type DecimalText = string;
@@ -93,6 +94,8 @@ export interface LedgerSnapshot {
   lots: Array<RawRow & { source?: SourceRef; reportTimezone?: string | null }>;
   issues: Issue[];
   conflicts: number;
+  /** Statement of Funds cash movements; absent on snapshots built without them. */
+  cash?: CashEntry[];
 }
 
 export interface Decision {

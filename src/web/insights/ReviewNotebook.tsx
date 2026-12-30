@@ -6,6 +6,7 @@ import {
   SavedReview,
 } from "../../shared/insights.js";
 import { requestJson, useJson } from "../api.js";
+import { assetClassLabel, enumLabel } from "../labels.js";
 import { Link } from "../navigation.js";
 import { AgentDraft } from "./AgentDraft.js";
 
@@ -47,8 +48,8 @@ function History() {
           <article className="card" key={id}>
             <h4>
               {f.from ?? "Start"} — {f.to ?? "Latest"} ·{" "}
-              {f.account ?? "All accounts"} · {f.currency} · {f.basis} ·{" "}
-              {f.unit}
+              {f.account ?? "All accounts"} · {f.currency} ·{" "}
+              {enumLabel(f.basis)} · {enumLabel(f.unit)}
             </h4>
             <p className="muted">
               {new Date(savedAt).toLocaleString()} · Build {review.buildId} ·{" "}
@@ -58,8 +59,8 @@ function History() {
               {[
                 f.symbol,
                 f.underlying,
-                f.strategyType,
-                f.assetClass,
+                f.strategyType && enumLabel(f.strategyType),
+                f.assetClass && assetClassLabel(f.assetClass),
                 f.campaignId,
               ]
                 .filter(Boolean)

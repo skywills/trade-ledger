@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PendingDto } from "../../shared/chat-api.js";
 import { ApiError } from "../api.js";
 import { ShieldIcon } from "./icons.js";
+import "./interaction-card.css";
 
 type Reply = { decision: "allow" | "deny" } | { text: string };
 
@@ -47,6 +48,43 @@ function useAnswer(onAnswer: (reply: Reply) => Promise<unknown>) {
   return { busy, error, run };
 }
 
+/**
+ * A request that shows what it will write (a drafted review) arrives as a
+ * headline followed by the full text; a short request is one line.
+ */
+export function splitApprovalText(text: string): {
+  headline: string;
+  body: string | null;
+} {
+  const at = text.indexOf("\n");
+  if (at === -1) return { headline: text, body: null };
+  const body = text.slice(at + 1);
+  return { headline: text.slice(0, at), body: body.trim() ? body : null };
+}
+
+function Preview({ body, approval }: { body: string; approval: boolean }) {
+  const preview = (
+    <section
+      className="interaction-preview"
+      aria-label={approval ? "Full text that will be saved" : "Details"}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be keyboard reachable
+      tabIndex={0}
+    >
+      {body}
+    </section>
+  );
+  return (
+    <>
+      {preview}
+      {approval ? (
+        <p className="interaction-note">
+          This is the full text. Nothing is saved unless you choose Allow.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 function Expiry({ left }: { left: number | null }) {
   if (left === null) return null;
   return (
@@ -77,6 +115,7 @@ export function InteractionCard({
     if (!typing) card.current?.focus();
   }, []);
   const approval = pending.kind === "approval";
+  const { headline, body } = splitApprovalText(pending.text);
   return (
     <section
       id="pending-request"
@@ -93,7 +132,8 @@ export function InteractionCard({
           <code className="interaction-tool">{pending.tool}</code>
         ) : null}
       </p>
-      <p className="interaction-text">{pending.text}</p>
+      <p className="interaction-text">{headline}</p>
+      {body !== null ? <Preview body={body} approval={approval} /> : null}
       <Expiry left={left} />
       {error !== null ? (
         <p className="error-text" role="alert">

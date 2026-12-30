@@ -10,6 +10,7 @@ export type DashboardView =
   | "overview"
   | "analysis"
   | "insights"
+  | "income"
   | "reports"
   | "open-positions";
 const presets = [
@@ -29,6 +30,8 @@ export interface DashboardQueryState {
   section: "performance" | "transactions";
   detail: Record<string, string>;
   error: string | null;
+  /** The period was not chosen: it is the view's default (Reports only). */
+  implicitPeriod?: boolean;
 }
 export function localToday(): string {
   const d = new Date();
@@ -46,6 +49,9 @@ const filterKeys = [
   "underlying",
   "strategyType",
   "assetClass",
+  "tag",
+  "setup",
+  "mistake",
 ] as const;
 export function readDashboardQuery(
   search: string,
@@ -58,6 +64,11 @@ export function readDashboardQuery(
       .filter((k) => params.has(k))
       .map((k) => [k, params.get(k) ?? ""]),
   );
+  const implicitPeriod =
+    view === "reports" &&
+    !params.has("preset") &&
+    !params.has("from") &&
+    !params.has("to");
   const preset = (params.get("preset") ??
     (params.has("from") || params.has("to")
       ? "custom"
@@ -131,6 +142,7 @@ export function readDashboardQuery(
           basis: raw.basis === "reconstructed" ? "reconstructed" : "broker",
         },
     preset,
+    ...(implicitPeriod ? { implicitPeriod } : {}),
     section:
       params.get("section") === "transactions" ? "transactions" : "performance",
     detail:
@@ -156,13 +168,58 @@ export function readDashboardQuery(
         : parsed.error.issues.map((x) => x.message).join(" "),
   };
 }
+function monthSpan(day: string): { from: string; to: string } {
+  const year = Number(day.slice(0, 4)),
+    month = Number(day.slice(5, 7));
+  return {
+    from: `${day.slice(0, 7)}-01`,
+    to: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10),
+  };
+}
+/** "February 2024" for a `YYYY-MM` month or any day within it. */
+export function monthName(month: string): string {
+  return new Date(`${month.slice(0, 7)}-01T00:00:00Z`).toLocaleString("en", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+/**
+ * The month a report should open on instead of its default period: the
+ * latest month with activity, when the period was not chosen by the user and
+ * the default one is empty. `null` means stay where we are.
+ */
+export function latestActivityPeriod(
+  state: DashboardQueryState,
+  activity: { latestActivityDate: string | null; hasActivity: boolean },
+): { from: string; to: string } | null {
+  if (!state.implicitPeriod || activity.hasActivity) return null;
+  if (!activity.latestActivityDate) return null;
+  const span = monthSpan(activity.latestActivityDate);
+  return span.from === state.query.from && span.to === state.query.to
+    ? null
+    : span;
+}
+/** Whether `filters` cover exactly the month of the latest activity. */
+export function isLatestActivityMonth(
+  filters: AnalyticsQuery,
+  latestActivityDate: string | null,
+): boolean {
+  if (!latestActivityDate) return false;
+  const span = monthSpan(latestActivityDate);
+  return span.from === filters.from && span.to === filters.to;
+}
 export function dashboardHref(
   view: DashboardView,
   state: DashboardQueryState,
 ): string {
   const p = new URLSearchParams();
-  p.set("preset", state.preset);
-  for (const [k, v] of Object.entries(state.query)) if (v) p.set(k, v);
+  // An unchosen Reports period stays unstated so it keeps following the
+  // default instead of being pinned to the dates it resolved to today.
+  const unstated = view === "reports" && state.implicitPeriod === true;
+  if (!unstated) p.set("preset", state.preset);
+  for (const [k, v] of Object.entries(state.query))
+    if (v && !(unstated && (k === "from" || k === "to"))) p.set(k, v);
   if (view === "analysis") p.set("section", state.section);
   if (view === "analysis")
     for (const [k, v] of Object.entries(state.detail)) p.set(k, v);

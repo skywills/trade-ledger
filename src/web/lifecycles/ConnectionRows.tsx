@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Link } from "../navigation.js";
 import { type ConnectionData, connectionDate } from "./connection-batch.js";
 import {
@@ -7,6 +8,7 @@ import {
   type PositionGroup,
   shortCallsLabel,
 } from "./connection-guidance.js";
+import type { RecommendedTotals } from "./connection-queue.js";
 import { type ConnectionGroup, lifecycleLabel } from "./connections.js";
 
 const BADGES = {
@@ -30,16 +32,18 @@ export function ConnectionRow({
 }) {
   const owner = group.members[0]?.lifecycleId ?? group.candidateIds[0];
   const plan = groupPlan(group);
+  const inputId = useId();
   return (
     <li>
-      <label className="connection-selection">
+      <label className="connection-selection" htmlFor={inputId}>
         <input
+          id={inputId}
           type="checkbox"
           checked={checked}
           disabled={disabled || !group.canReviewWhole}
           onChange={(e) => onToggle(e.target.checked)}
         />
-        <span>
+        <span className="connection-selection-text">
           <time>{connectionDate(group, data)}</time>
           <strong>
             {contractLabel(group.instrument)} ·{" "}
@@ -91,13 +95,22 @@ export function ConnectionRow({
   );
 }
 
+function applyClauses(connect: number, separate: number): string {
+  return [
+    connect ? `connect ${connect}` : "",
+    separate ? `keep ${separate} separate` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 export function applyLabel(position: PositionGroup): string {
   const { connect, separate } = position.applicable;
-  const clauses = [
-    connect.length ? `connect ${connect.length}` : "",
-    separate.length ? `keep ${separate.length} separate` : "",
-  ].filter(Boolean);
-  return `Apply recommended: ${clauses.join(", ")}`;
+  return `Apply recommended: ${applyClauses(connect.length, separate.length)}`;
+}
+
+export function applyAllLabel(totals: RecommendedTotals): string {
+  return `Apply all recommended: ${applyClauses(totals.connect, totals.separate)}`;
 }
 
 export function ApplyRecommendedButton({

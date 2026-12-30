@@ -96,6 +96,7 @@ export function RealizedPnl({ data }: { data: AnalyticsResponse }) {
         currency={currency}
         variant="bar"
         pointUnit="categories"
+        signLabels={["Realized gain", "Realized loss"]}
         points={points}
         onSelect={(key) =>
           navigate(

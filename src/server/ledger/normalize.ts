@@ -21,6 +21,7 @@ import {
   persistLedgerBuild,
 } from "../storage/ledger.js";
 import { resolveAdjustedOptionRoots } from "./adjusted-options.js";
+import { buildCashLedger } from "./cash-ledger.js";
 import { resolveContractMultipliers } from "./contracts.js";
 import {
   type Candidate,
@@ -348,6 +349,12 @@ export async function normalizeLedger(
     })),
     lots,
     issues,
+    // After settlement matching: a payment attached to an option close is
+    // already in that execution's cash and must not be listed again.
+    cash: buildCashLedger(
+      cashRows,
+      new Set(revisionOutcome.revisions.flatMap((r) => r.importRowIds)),
+    ),
   });
   return loadLedgerSnapshot(store.db, ledgerId);
 }

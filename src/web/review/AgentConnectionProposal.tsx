@@ -12,6 +12,7 @@ import { LifecycleListSchema } from "../lifecycles/api.js";
 import { BuildAction } from "../lifecycles/BuildAction.js";
 import type { ConnectionDraft } from "../lifecycles/ConnectionDialog.js";
 import { shortCallsLabel } from "../lifecycles/connection-guidance.js";
+import { plural } from "../lifecycles/connection-queue.js";
 
 const ConnectionDialog = lazy(() =>
   import("../lifecycles/ConnectionDialog.js").then((module) => ({
@@ -145,7 +146,8 @@ function GuidedAgentConnectionProposal({
       <span className="connection-eyebrow">AGENT PROPOSED CONNECTION</span>
       <h3>Review {group.underlying} covered-call connection</h3>
       <p>
-        {shortCallsLabel(group.contracts)} · {group.shares ?? "Unknown"} shares
+        {shortCallsLabel(group.contracts)} ·{" "}
+        {plural(group.shares ?? "Unknown", "share")}
         required
       </p>
       {proposal.rationale && <p>{proposal.rationale}</p>}

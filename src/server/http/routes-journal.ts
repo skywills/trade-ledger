@@ -1,5 +1,5 @@
-import { Decimal } from "decimal.js";
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import {
   pageSlice,
   parsePageParams,
@@ -7,23 +7,154 @@ import {
   sortWithAllowlist,
   toEnvelope,
 } from "../../shared/api.js";
+import type { Instrument, Projection, Strategy } from "../../shared/domain.js";
 import { AppError } from "../../shared/errors.js";
 import {
   filterStrategies,
   isJournalSortKey,
   JOURNAL_SORT_KEYS,
+  journalDescription,
+  reviewReason,
   sortStrategies,
+  underlyingsOf,
 } from "../../shared/journal-view.js";
 import { normalizeStrategyDescription } from "../../shared/symbols.js";
+import { normalizeDate } from "../../shared/timestamps.js";
+import {
+  NO_TRADE_TAGS,
+  type TradeTags,
+  tagVocabulary,
+} from "../../shared/trade-tags.js";
+import { readActiveBuild } from "../builds/read-model.js";
 import {
   activeBuildMeta,
   activeLedgerSnapshot,
   activeProjection,
 } from "../builds/service.js";
+import {
+  readMergedEntries,
+  readMergedMembers,
+  readProjectionTagIndex,
+} from "../decisions/merged-metadata.js";
+import type { StrategyTagIndex } from "../decisions/read.js";
 import { readStrategyMetadata } from "../decisions/service.js";
 import type { Store } from "../storage/database.js";
-import { loadLedgerSnapshot } from "../storage/ledger.js";
+import {
+  loadLedgerSnapshot,
+  readExecutionInstruments,
+} from "../storage/ledger.js";
+import {
+  EXECUTION_SORT_KEYS,
+  type ExecutionSortKey,
+  queryExecutions,
+} from "../storage/ledger-query.js";
 import { selectStrategyEvidence } from "../strategies/evidence.js";
+
+/** An absent or empty query value means "no filter". */
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    schema.optional(),
+  );
+const Text = (max: number) => z.string().trim().max(max);
+const IsoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => normalizeDate(value) === value);
+
+const TransactionFilters = z.object({
+  q: optional(Text(100)),
+  from: optional(IsoDate),
+  to: optional(IsoDate),
+  assetClass: optional(Text(20)),
+  side: optional(z.enum(["buy", "sell"])),
+  action: optional(z.enum(["open", "close", "mixed", "unknown"])),
+});
+
+const JournalFilterQuery = z.object({
+  q: optional(z.string().max(200)),
+  currency: optional(Text(10)),
+  status: optional(Text(40)),
+  type: optional(Text(80)),
+  underlying: optional(Text(40)),
+  from: optional(IsoDate),
+  to: optional(IsoDate),
+  tag: optional(Text(60)),
+});
+
+const StrategyIdParams = z.object({ id: z.string().min(1).max(200) });
+
+function parseQuery<T extends z.ZodType>(
+  schema: T,
+  query: unknown,
+): z.infer<T> {
+  const parsed = schema.safeParse(query ?? {});
+  if (parsed.success) return parsed.data;
+  const fields = [
+    ...new Set(parsed.error.issues.map((issue) => String(issue.path[0]))),
+  ].join(", ");
+  throw new AppError("INVALID_INPUT", `Invalid filter: ${fields}.`, 400);
+}
+
+/** The active ledger generation, without reconstructing the projection. */
+function activeLedgerId(store: Store): string | null {
+  return readActiveBuild(store.db)?.ledger_build_id ?? null;
+}
+
+export interface JournalRow extends Strategy {
+  /** Distinct underlying symbols of the strategy's transactions. */
+  underlyings: string[];
+  /** Plain-language reason an unresolved strategy needs review, else null. */
+  reviewReason: string | null;
+  /** The trader's setup, mistake categories and tags for this strategy. */
+  tags: TradeTags;
+}
+
+function tradeTags(index: StrategyTagIndex, strategyId: string): TradeTags {
+  const entry = index.get(strategyId);
+  return entry === undefined
+    ? NO_TRADE_TAGS
+    : { setup: entry.setup, mistakes: entry.mistakes, tags: entry.tags };
+}
+
+/**
+ * Journal rows for a projection: each strategy with its underlyings, a
+ * descriptive name when the grouping left it anonymous, and the reason it
+ * needs review. Instruments come from one ledger query for the whole list.
+ */
+function journalRows(
+  store: Store,
+  projection: Projection | null,
+  tagIndex: StrategyTagIndex,
+): JournalRow[] {
+  if (projection === null) return [];
+  const instruments = readExecutionInstruments(store.db, projection.ledgerId);
+  const byStrategy = new Map<string, Instrument[]>();
+  for (const allocation of projection.allocations) {
+    const instrument = instruments.get(allocation.executionKey);
+    if (instrument === undefined) continue;
+    const list = byStrategy.get(allocation.strategyId);
+    if (list === undefined) byStrategy.set(allocation.strategyId, [instrument]);
+    else list.push(instrument);
+  }
+  return projection.strategies.map((strategy) => {
+    const legs = byStrategy.get(strategy.id) ?? [];
+    return {
+      ...strategy,
+      description: journalDescription(
+        normalizeStrategyDescription(strategy.description),
+        legs,
+      ),
+      underlyings: underlyingsOf(legs),
+      reviewReason: reviewReason(
+        strategy.status,
+        strategy.reasons,
+        strategy.openingDate,
+      ),
+      tags: tradeTags(tagIndex, strategy.id),
+    };
+  });
+}
 
 /** Journal, ledger and strategy read routes, all served from the active build. */
 export async function registerJournalRoutes(
@@ -32,34 +163,27 @@ export async function registerJournalRoutes(
 ): Promise<void> {
   app.get("/api/transactions", async (request) => {
     const params = parsePageParams(request.query);
-    const sort = parseSortSpec(
-      request.query,
-      ["date", "symbol", "currency", "quantity"],
-      "date",
-    );
-    const ledger = activeLedgerSnapshot(store);
-    const rows = ledger?.executions ?? [];
-    const direction = sort.direction === "asc" ? 1 : -1;
-    const all =
-      sort.key === "quantity"
-        ? [...rows].sort(
-            (a, b) =>
-              direction * new Decimal(a.quantity).cmp(b.quantity) ||
-              a.key.localeCompare(b.key),
-          )
-        : sortWithAllowlist(rows, sort, {
-            date: (entry) => entry.date,
-            symbol: (entry) => entry.instrument.symbol,
-            currency: (entry) => entry.currency,
-          });
+    const sort = parseSortSpec(request.query, EXECUTION_SORT_KEYS, "date");
+    const filters = parseQuery(TransactionFilters, request.query);
     const meta = activeBuildMeta(store);
-    return toEnvelope(
-      pageSlice(all, params),
-      params,
-      all.length,
-      meta.buildId,
-      meta.stale,
-    );
+    const ledgerId = activeLedgerId(store);
+    const page =
+      ledgerId === null
+        ? { items: [], total: 0, assetClasses: [] }
+        : queryExecutions(store.db, ledgerId, {
+            ...filters,
+            search: filters.q,
+            sort: {
+              key: sort.key as ExecutionSortKey,
+              direction: sort.direction,
+            },
+            limit: params.pageSize,
+            offset: (params.page - 1) * params.pageSize,
+          });
+    return {
+      ...toEnvelope(page.items, params, page.total, meta.buildId, meta.stale),
+      assetClasses: page.assetClasses,
+    };
   });
 
   app.get("/api/lots", async (request) => {
@@ -86,33 +210,28 @@ export async function registerJournalRoutes(
       ["id", "currency", "type", ...JOURNAL_SORT_KEYS],
       "openingDate",
     );
+    const filters = parseQuery(JournalFilterQuery, request.query);
     const active = activeProjection(store);
-    const strategies = (active.projection?.strategies ?? []).map(
-      (strategy) => ({
-        ...strategy,
-        description: normalizeStrategyDescription(strategy.description),
-      }),
+    // Tags are the trader's own retained entries: like notes, the journal
+    // shows the latest ones without waiting for a rebuild.
+    const strategies = journalRows(
+      store,
+      active.projection,
+      readProjectionTagIndex(store, active.projection),
     );
-    const query = request.query as Record<string, unknown>;
-    const { q = "", currency = "", status = "" } = query;
-    if (
-      typeof q !== "string" ||
-      typeof currency !== "string" ||
-      typeof status !== "string"
-    ) {
-      throw new AppError(
-        "INVALID_INPUT",
-        "Journal filters must be strings.",
-        400,
-      );
-    }
     const matches = filterStrategies(strategies, {
-      query: q,
-      currency,
-      status,
+      query: filters.q ?? "",
+      currency: filters.currency ?? "",
+      status: filters.status ?? "",
+      type: filters.type,
+      underlying: filters.underlying,
+      from: filters.from,
+      to: filters.to,
+      tag: filters.tag,
     });
     const sorted =
-      query.sort !== undefined && isJournalSortKey(sort.key)
+      (request.query as Record<string, unknown>).sort !== undefined &&
+      isJournalSortKey(sort.key)
         ? sortStrategies(matches, { key: sort.key, direction: sort.direction })
         : sortWithAllowlist(matches, sort, {
             id: (entry) => entry.id,
@@ -120,6 +239,7 @@ export async function registerJournalRoutes(
             currency: (entry) => entry.currency,
             type: (entry) => entry.type,
           });
+    const distinct = (values: string[]) => [...new Set(values)].sort();
     return {
       ...toEnvelope(
         pageSlice(sorted, params),
@@ -128,9 +248,33 @@ export async function registerJournalRoutes(
         active.buildId,
         active.stale,
       ),
-      currencies: [
-        ...new Set(strategies.map((entry) => entry.currency)),
-      ].sort(),
+      currencies: distinct(strategies.map((entry) => entry.currency)),
+      types: distinct(strategies.map((entry) => entry.type)),
+      underlyings: distinct(strategies.flatMap((entry) => entry.underlyings)),
+      unresolved: strategies.filter((entry) => entry.status === "unresolved")
+        .length,
+      tagChoices: tagVocabulary(strategies.map((entry) => entry.tags)),
+    };
+  });
+
+  /**
+   * The labels of one strategy with the vocabulary already in use, for the
+   * tag editor. Served from retained decisions, so it needs no active build;
+   * with one, a combined trade also shows the labels of its merged members.
+   */
+  app.get("/api/strategies/:id/tags", async (request) => {
+    const { id } = parseQuery(StrategyIdParams, request.params);
+    const { projection } = activeProjection(store);
+    const index = readProjectionTagIndex(store, projection);
+    const entry = index.get(id);
+    const absorbed = readMergedMembers(store, projection).get(id);
+    return {
+      strategyId: id,
+      decisionId: entry?.decisionId ?? null,
+      tags: tradeTags(index, id),
+      vocabulary: tagVocabulary(index.values()),
+      // Sent back on save, so the saved set replaces the merged labels too.
+      ...(absorbed ? { absorbedStrategyIds: absorbed } : {}),
     };
   });
 
@@ -173,6 +317,7 @@ export async function registerJournalRoutes(
       id,
     );
     const metadata = readStrategyMetadata(store, id);
+    const mergedEntries = readMergedEntries(store, active.projection, id);
     return {
       strategy: {
         ...strategy,
@@ -181,6 +326,9 @@ export async function registerJournalRoutes(
       ...evidence,
       links,
       metadata,
+      // Beside `metadata`, whose exact shape existing clients assert on.
+      tags: tradeTags(readProjectionTagIndex(store, active.projection), id),
+      ...(mergedEntries.length > 0 ? { mergedEntries } : {}),
       buildId: active.buildId,
       stale: active.stale,
     };

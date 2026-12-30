@@ -10,6 +10,7 @@ import {
   runConnectionBatch,
 } from "./connection-batch.js";
 import { contractLabel, shortCallsLabel } from "./connection-guidance.js";
+import { plural } from "./connection-queue.js";
 import {
   type ConnectionGroup,
   connectionTimeline,
@@ -247,7 +248,7 @@ export function BatchConnectionDialog({
                       )}
                     </strong>
                     <span>
-                      {member.quantity} contracts ·{" "}
+                      {plural(member.quantity, "contract")} ·{" "}
                       {execution?.instrument.symbol} · cash {member.netCash}{" "}
                       {groups[0]?.currency}
                     </span>

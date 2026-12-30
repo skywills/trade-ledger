@@ -5,8 +5,10 @@ import {
   type Comparison,
   ComparisonSchema,
 } from "../../shared/insights.js";
+import { formatCount } from "../../shared/money.js";
 import { useJson } from "../api.js";
-import { ErrorPanel, Loading, TableScroll } from "../components.js";
+import { ErrorPanel, Loading, Money, TableScroll } from "../components.js";
+import { enumLabel } from "../labels.js";
 import { Link, useQuery } from "../navigation.js";
 import { AgentDraft } from "./AgentDraft.js";
 import { Sources } from "./Evidence.js";
@@ -22,6 +24,23 @@ const metrics = {
   unresolved: "Unresolved lifecycles",
   estimated: "With estimates",
 } as const;
+const MONEY_METRICS: ReadonlySet<keyof typeof metrics> = new Set([
+  "brokerPnl",
+  "closedPnl",
+]);
+/** One retained/active cell: money is display-rounded, counts are grouped. */
+function cell(
+  key: keyof typeof metrics,
+  value: string | number | null,
+  currency: string,
+) {
+  if (value === null) return "Unavailable";
+  return MONEY_METRICS.has(key) ? (
+    <Money value={String(value)} currency={currency} />
+  ) : (
+    formatCount(value)
+  );
+}
 const groupKey = (g: BuildGroup) => JSON.stringify([g.account, g.currency]);
 function GroupTable({
   before,
@@ -53,12 +72,20 @@ function GroupTable({
             return (
               <tr key={key}>
                 <th scope="row">{metrics[key]}</th>
-                <td>{a ?? "Unavailable"}</td>
-                <td>{b ?? "Unavailable"}</td>
+                <td>{cell(key, a, group.currency)}</td>
+                <td>{cell(key, b, group.currency)}</td>
                 <td>
-                  {a === null || b === null
-                    ? "—"
-                    : new Exact(b).minus(a).toFixed()}
+                  {a === null || b === null ? (
+                    "—"
+                  ) : MONEY_METRICS.has(key) ? (
+                    <Money
+                      value={new Exact(b).minus(a).toFixed()}
+                      currency={group.currency}
+                      delta
+                    />
+                  ) : (
+                    new Exact(b).minus(a).toFixed()
+                  )}
                 </td>
               </tr>
             );
@@ -81,13 +108,14 @@ function Fill({ row }: { row: Comparison["changes"][number]["before"] }) {
       <details>
         <summary>Allocation details ({row.slices.length})</summary>
         <p>
-          {row.key} · {row.event} · Commission {row.commission ?? "—"} · Taxes{" "}
-          {row.taxes ?? "—"}
+          {row.key} · {enumLabel(row.event)} · Commission{" "}
+          {row.commission ?? "—"} · Taxes {row.taxes ?? "—"}
         </p>
         {row.slices.map((m) => (
           <p key={JSON.stringify(m)}>
-            {m.lifecycleId} · {m.strategyId} · {m.role} {m.quantity} · Cash{" "}
-            {m.netCash} · P&amp;L {m.brokerPnl ?? "—"} · {m.attribution}
+            {m.lifecycleId} · {m.strategyId} · {enumLabel(m.role)} {m.quantity}{" "}
+            · Cash {m.netCash} · P&amp;L {m.brokerPnl ?? "—"} ·{" "}
+            {enumLabel(m.attribution)}
           </p>
         ))}
       </details>
@@ -148,7 +176,7 @@ export function Compare({
           {data.decisions.map((d) => (
             <p key={d.id}>
               <Link to={`/review?decisionId=${encodeURIComponent(d.id)}`}>
-                #{d.sequence} · {d.kind}
+                #{d.sequence} · {enumLabel(d.kind)}
               </Link>
             </p>
           ))}
@@ -173,7 +201,7 @@ export function Compare({
                 {changes.slice(0, limit).map((c) => (
                   <tr key={JSON.stringify([c.before?.key, c.after?.key])}>
                     <th scope="row">
-                      {c.kind}
+                      {enumLabel(c.kind)}
                       <br />
                       {c.fields.join(", ")}
                     </th>

@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AttachmentDto } from "../../shared/chat-api.js";
 import { ApiError, PreviewResponseSchema, requestMultipart } from "../api.js";
 import { PaperclipIcon, SendIcon, StopIcon, XIcon } from "./icons.js";
+import "./composer.css";
 
 interface Staged extends AttachmentDto {
   executions: number;
@@ -27,7 +28,10 @@ async function previewCsvs(csvs: File[]): Promise<Staged[]> {
   }));
 }
 
-function AttachmentChips({
+const QUARANTINE_HELP =
+  "Quarantined rows could not be read as trades. They are set aside and not imported.";
+
+export function AttachmentChips({
   staged,
   onRemove,
 }: {
@@ -36,27 +40,41 @@ function AttachmentChips({
 }) {
   if (staged.length === 0) return null;
   return (
-    <ul className="attachment-chips">
-      {staged.map((a) => (
-        <li key={a.previewId} data-testid="attachment-chip">
-          <span>
-            {a.filename} · {a.executions} executions
-            {a.cashTransactions > 0
-              ? ` · ${a.cashTransactions} cash evidence rows`
-              : ""}
-            {a.quarantined > 0 ? ` · ${a.quarantined} quarantined` : ""}
-          </span>
-          <button
-            type="button"
-            className="chip-remove"
-            aria-label={`Remove ${a.filename}`}
-            onClick={() => onRemove(a.previewId)}
-          >
-            <XIcon />
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="attachment-chips">
+        {staged.map((a) => (
+          <li key={a.previewId} data-testid="attachment-chip">
+            <span>
+              {a.filename} · {a.executions} executions
+              {a.cashTransactions > 0
+                ? ` · ${a.cashTransactions} cash evidence rows`
+                : ""}
+              {a.quarantined > 0 ? (
+                <>
+                  {" · "}
+                  <span className="attachment-term" title={QUARANTINE_HELP}>
+                    {a.quarantined} quarantined
+                  </span>
+                </>
+              ) : null}
+            </span>
+            <button
+              type="button"
+              className="chip-remove"
+              aria-label={`Remove ${a.filename}`}
+              onClick={() => onRemove(a.previewId)}
+            >
+              <XIcon />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {staged.some((a) => a.quarantined > 0) ? (
+        <p className="attachment-help" data-testid="quarantine-help">
+          {QUARANTINE_HELP} Open Imports to see which rows and why.
+        </p>
+      ) : null}
+    </>
   );
 }
 

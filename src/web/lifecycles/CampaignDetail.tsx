@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { CampaignDividendsSchema } from "../../shared/income.js";
 import { formatMoney } from "../../shared/money.js";
 import { useJson } from "../api.js";
 import { BuildBadge, ErrorPanel, Loading } from "../components.js";
 import { Link, navigate, useLocation } from "../navigation.js";
 import { CampaignSchema, LifecycleSchema } from "./api.js";
 import "./lifecycles.css";
+import { enumLabel } from "../labels.js";
 
 const Covered = z.object({
   value: z.string().nullable(),
@@ -36,11 +38,59 @@ const CampaignDetailSchema = z.object({
     reconstructed: Basis,
     openValuation: Covered,
   }),
+  dividends: CampaignDividendsSchema.nullable().optional(),
   buildId: z.string().nullable(),
   ledgerId: z.string().nullable(),
   stale: z.boolean(),
   generatedAt: z.string(),
 });
+/**
+ * Dividend income beside the campaign's P&L cards. It is never added to
+ * realized P&L, and a dividend row names an instrument rather than a
+ * position, so shares held outside the campaign can be included.
+ */
+export function CampaignDividendsCard({
+  dividends: d,
+}: {
+  dividends: z.infer<typeof CampaignDividendsSchema> | null;
+}) {
+  return (
+    <section className="card" data-testid="campaign-dividends">
+      <h3>Dividends (income, not in P&amp;L)</h3>
+      {d === null ? (
+        <p>Unavailable: this campaign has no dated opening to match on.</p>
+      ) : d.count === 0 ? (
+        <p>
+          No dividend rows from {d.from} {d.to ? `to ${d.to}` : "onwards"}.
+        </p>
+      ) : (
+        <>
+          <p>{formatMoney(d.net, d.currency)} net</p>
+          <p>
+            {formatMoney(d.dividends, d.currency)} dividends
+            {d.withholdingTax !== null &&
+              ` · ${formatMoney(d.withholdingTax, d.currency)} withholding tax`}
+          </p>
+          <p>
+            {d.count} {d.count === 1 ? "row" : "rows"} from {d.from}{" "}
+            {d.to ? `to ${d.to}` : "onwards"}
+          </p>
+        </>
+      )}
+      {d !== null && d.excluded > 0 && (
+        <p>
+          {d.excluded} matching {d.excluded === 1 ? "row is" : "rows are"}{" "}
+          ambiguous or unreadable and left out.
+        </p>
+      )}
+      <p>
+        Matched on account, currency and underlying within the campaign&rsquo;s
+        dates. Shown alongside P&amp;L, not added to it; dividends on shares
+        held outside this campaign can be included.
+      </p>
+    </section>
+  );
+}
 export function CampaignDetail({ id }: { id: string }) {
   const { search } = useLocation();
   const expected = new URLSearchParams(search).get("expectedBuildId");
@@ -116,6 +166,7 @@ export function CampaignDetail({ id }: { id: string }) {
             </p>
           )}
         </section>
+        <CampaignDividendsCard dividends={p.dividends ?? null} />
       </div>
       <p>
         <Link
@@ -133,7 +184,7 @@ export function CampaignDetail({ id }: { id: string }) {
             >
               {l.description || l.id}
             </Link>{" "}
-            · {l.stage.replaceAll("_", " ")} · {l.status.replaceAll("_", " ")}
+            · {enumLabel(l.stage)} · {enumLabel(l.status)}
             {p.missingPriceCycleIds.includes(l.id) && (
               <>
                 {" "}

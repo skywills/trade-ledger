@@ -3,7 +3,8 @@ import { z } from "zod";
 import { listEnvelopeSchema } from "../../shared/api.js";
 import { useJson } from "../api.js";
 import { ErrorPanel, Loading } from "../components.js";
-import { proposalSummary } from "./proposalSummary.js";
+import { decisionKindLabel } from "./decision-input.js";
+import { ProposalSummaryLines } from "./ProposalSummaryLines.js";
 
 const History = listEnvelopeSchema(
   z.object({
@@ -56,12 +57,10 @@ export function DecisionHistory({
           {history.data.items.map((entry) => (
             <li key={entry.id}>
               <strong>
-                #{entry.sequence} {entry.kind.replaceAll("_", " ")}
+                #{entry.sequence} {decisionKindLabel(entry.kind)}
               </strong>
               {!entry.effective && " · Superseded"}
-              {proposalSummary(entry).map((line) => (
-                <p key={line}>{line}</p>
-              ))}
+              <ProposalSummaryLines proposal={entry} />
             </li>
           ))}
         </ol>

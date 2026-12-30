@@ -3,6 +3,8 @@ import type {
   AnalyticsQuery,
   AnalyticsResponse,
 } from "../../shared/analytics.js";
+import { UNTAGGED_KEY, UNTAGGED_LABEL } from "../../shared/trade-tags.js";
+import { assetClassLabel, enumLabel } from "../labels.js";
 import { navigate } from "../navigation.js";
 import {
   changeDashboard,
@@ -12,6 +14,8 @@ import {
   localToday,
   readDashboardQuery,
 } from "./query.js";
+import { HoldingSelect, SymbolSearch } from "./SymbolFilter.js";
+import { tagFilterText } from "./TagBreakdown.js";
 
 type FilterProps = {
   state: DashboardQueryState;
@@ -46,6 +50,9 @@ export function DashboardScopeChips({ state, view, data }: FilterProps) {
     underlying: "Underlying",
     strategyType: "Strategy type",
     assetClass: "Asset class",
+    tag: "Tag",
+    setup: "Setup",
+    mistake: "Mistake category",
   } as const;
   return (
     <div className="dashboard-filter-chips">
@@ -59,7 +66,13 @@ export function DashboardScopeChips({ state, view, data }: FilterProps) {
             : key === "underlying"
               ? (data?.options.underlyings.find((item) => item.key === value)
                   ?.label ?? value.replace(/^value:/, ""))
-              : value;
+              : key === "strategyType"
+                ? enumLabel(value)
+                : key === "assetClass"
+                  ? assetClassLabel(value)
+                  : key === "tag" || key === "setup" || key === "mistake"
+                    ? tagFilterText(value)
+                    : value;
         return (
           <button
             type="button"
@@ -82,6 +95,45 @@ export function DashboardScopeChips({ state, view, data }: FilterProps) {
   );
 }
 
+type TagChoice = readonly [
+  "tag" | "setup" | "mistake",
+  string,
+  { value: string; label: string }[],
+];
+
+/**
+ * Tag, setup and mistake filters, each offered only when the build has such
+ * labels or the filter is already set. A value from the URL that the build no
+ * longer has stays selectable so it can be seen and removed.
+ */
+function tagFilterChoices(
+  state: DashboardQueryState,
+  data: AnalyticsResponse | null,
+): TagChoice[] {
+  const used = data?.options.tags;
+  const choices = [
+    ["tag", "Tag", used?.tags ?? []],
+    ["setup", "Setup", used?.setups ?? []],
+    ["mistake", "Mistake category", used?.mistakes ?? []],
+  ] as const;
+  return choices.flatMap(([key, label, values]): TagChoice[] => {
+    const current = state.query[key];
+    if (values.length === 0 && !current) return [];
+    const known = current === UNTAGGED_KEY || values.includes(current ?? "");
+    return [
+      [
+        key,
+        label,
+        [
+          ...(current && !known ? [{ value: current, label: current }] : []),
+          ...values.map((value) => ({ value, label: value })),
+          { value: UNTAGGED_KEY, label: UNTAGGED_LABEL[key] },
+        ],
+      ],
+    ];
+  });
+}
+
 export function DashboardFilters({ state, view, data }: FilterProps) {
   const [from, setFrom] = useState(state.query.from ?? "");
   const [to, setTo] = useState(state.query.to ?? "");
@@ -90,27 +142,41 @@ export function DashboardFilters({ state, view, data }: FilterProps) {
   const missingAccount = account && !data?.options.accounts.includes(account);
   const missingCurrency =
     currency && !data?.options.currencies.includes(currency);
+  // Open Positions offers only underlyings that are held now (plus the one
+  // already selected); history views offer everything ever traded.
+  const heldUnderlyings = new Set(
+    data?.options.openHoldings.map((holding) => `value:${holding.underlying}`),
+  );
+  const underlyingOptions = (data?.options.underlyings ?? []).filter(
+    (item) =>
+      view !== "open-positions" ||
+      heldUnderlyings.has(item.key) ||
+      item.key === state.query.underlying,
+  );
   function change(patch: Partial<AnalyticsQuery>) {
     navigate(dashboardHref(view, changeDashboard(state, patch)));
   }
+  const tradeFilters = view !== "income";
   return (
     <div className="dashboard-filters">
       <div className="dashboard-filter-row">
-        <label>
-          Count by
-          <select
-            value={state.query.unit ?? "lifecycle"}
-            onChange={(e) =>
-              change({
-                unit: e.target.value as "lifecycle" | "strategy",
-                campaignId: undefined,
-              })
-            }
-          >
-            <option value="lifecycle">Trade lifecycles</option>
-            <option value="strategy">Strategy components</option>
-          </select>
-        </label>
+        {tradeFilters && (
+          <label>
+            Count by
+            <select
+              value={state.query.unit ?? "lifecycle"}
+              onChange={(e) =>
+                change({
+                  unit: e.target.value as "lifecycle" | "strategy",
+                  campaignId: undefined,
+                })
+              }
+            >
+              <option value="lifecycle">Trade lifecycles</option>
+              <option value="strategy">Strategy components</option>
+            </select>
+          </label>
+        )}
         {view !== "open-positions" && (
           <label>
             Period
@@ -175,7 +241,7 @@ export function DashboardFilters({ state, view, data }: FilterProps) {
             ))}
           </select>
         </label>
-        {view !== "open-positions" && (
+        {view !== "open-positions" && tradeFilters && (
           <label>
             P&amp;L basis
             <select
@@ -241,30 +307,35 @@ export function DashboardFilters({ state, view, data }: FilterProps) {
       )}
       {(view === "analysis" || view === "open-positions") && (
         <div className="dashboard-filter-row dashboard-advanced-filters">
+          {view === "open-positions" ? (
+            <HoldingSelect
+              value={state.query.symbol}
+              holdings={data?.options.openHoldings ?? []}
+              onCommit={(symbol) => change({ symbol })}
+            />
+          ) : (
+            <SymbolSearch
+              value={state.query.symbol}
+              symbols={data?.options.symbols ?? []}
+              onCommit={(symbol) => change({ symbol })}
+            />
+          )}
           {(
             [
               [
-                "symbol",
-                "Symbol",
-                data?.options.symbols.map((value) => ({
-                  value,
-                  label: value,
-                })) ?? [],
-              ],
-              [
                 "underlying",
                 "Underlying",
-                data?.options.underlyings.map((item) => ({
+                underlyingOptions.map((item) => ({
                   value: item.key,
                   label: item.label,
-                })) ?? [],
+                })),
               ],
               [
                 "strategyType",
                 "Strategy type",
                 data?.options.strategyTypes.map((value) => ({
                   value,
-                  label: value,
+                  label: enumLabel(value),
                 })) ?? [],
               ],
               [
@@ -272,9 +343,10 @@ export function DashboardFilters({ state, view, data }: FilterProps) {
                 "Asset class",
                 data?.options.assetClasses.map((value) => ({
                   value,
-                  label: value,
+                  label: assetClassLabel(value),
                 })) ?? [],
               ],
+              ...(view === "analysis" ? tagFilterChoices(state, data) : []),
             ] as const
           ).map(([key, label, options]) => (
             <label key={key}>

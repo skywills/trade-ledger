@@ -2,6 +2,7 @@ import type { DetailQuery } from "../../shared/analytics.js";
 import { formatMoney } from "../../shared/money.js";
 import { underlyingSymbol } from "../../shared/symbols.js";
 import { ErrorPanel, Loading, TableScroll } from "../components.js";
+import { assetClassLabel, enumLabel } from "../labels.js";
 import { Link, navigate, useLocation } from "../navigation.js";
 import { useAnalyticsDetails } from "./api.js";
 import {
@@ -50,8 +51,8 @@ export function DetailTable({
       ? "Completed lifecycles with estimated broker P&L"
       : "Closed strategy components with estimated broker P&L",
     "basis-reconciled-closed": lifecycle
-      ? "Completed lifecycles with basis-reconciled broker P&L"
-      : "Closed strategy components with basis-reconciled broker P&L",
+      ? "Completed lifecycles with broker P&L matched to opening costs"
+      : "Closed strategy components with broker P&L matched to opening costs",
     "current-open": lifecycle
       ? "Current open lifecycles"
       : "Current open strategy components",
@@ -127,7 +128,10 @@ export function DetailTable({
     </th>
   );
   return (
-    <article className="dashboard-panel">
+    <article
+      className={`dashboard-panel${remote.refreshing ? " dashboard-refreshing" : ""}`}
+      aria-busy={remote.refreshing}
+    >
       <div className="dashboard-panel-heading">
         <h3>{openPositions ? "Holdings" : title}</h3>
         <span className="dashboard-unit">
@@ -216,7 +220,7 @@ export function DetailTable({
                               : s.underlying.replace(/^value:/, "")}
                         </td>
                       )}
-                      <td>{s.type}</td>
+                      <td>{enumLabel(s.type)}</td>
                       {openPositions ? (
                         <>
                           <td>
@@ -242,7 +246,7 @@ export function DetailTable({
                               : "Unknown")}
                         </td>
                       )}
-                      <td>{s.status.replaceAll("_", " ")}</td>
+                      <td>{enumLabel(s.status)}</td>
                       {!openPositions && (
                         <td>{formatMoney(s.selectedPnl, currency)}</td>
                       )}
@@ -253,9 +257,9 @@ export function DetailTable({
                       <td>{e.date}</td>
                       <td>{e.instrument.symbol}</td>
                       <td>{underlyingSymbol(e.instrument)}</td>
-                      <td>{e.instrument.assetClass}</td>
+                      <td>{assetClassLabel(e.instrument.assetClass)}</td>
                       <td>
-                        {e.action} / {e.event.replaceAll("_", " ")}
+                        {enumLabel(e.action)} / {enumLabel(e.event)}
                       </td>
                       <td>{e.quantity}</td>
                       <td>{e.price ?? "Unavailable"}</td>

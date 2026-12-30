@@ -7,10 +7,13 @@ import type {
   Lifecycle,
   LifecycleMember,
 } from "../../shared/lifecycles.js";
+import { formatMoney } from "../../shared/money.js";
 import type { Execution } from "../api.js";
+import { enumLabel } from "../labels.js";
 import { Link } from "../navigation.js";
 import type { SaveDecision } from "./api.js";
 import { contractLabel } from "./connection-guidance.js";
+import { plural } from "./connection-queue.js";
 import { lifecycleLabel } from "./connections.js";
 
 function callCashForTarget(
@@ -152,7 +155,7 @@ export function MembershipEditor({
       }, new Decimal(0));
       if (!sum.eq(new Decimal(openingQuantity).abs()))
         throw new Error(
-          `Allocate all ${openingQuantity} contracts exactly once.`,
+          `Allocate all ${plural(openingQuantity, "contract")} exactly once.`,
         );
       setError(null);
       setPreview(true);
@@ -173,7 +176,7 @@ export function MembershipEditor({
         >
           {execution?.instrument.symbol ?? suggestion.callOpening.executionKey}
         </Link>{" "}
-        · {openingQuantity} contracts
+        · {plural(openingQuantity, "contract")}
       </p>
       {multipleOpenings && (
         <p>
@@ -182,7 +185,7 @@ export function MembershipEditor({
           lifecycle. To assign fills separately, use Correct source membership.
         </p>
       )}
-      <p>{suggestion.reasons.join(" · ")}</p>
+      <p>{suggestion.reasons.map(enumLabel).join(" · ")}</p>
       {targets.map((target, index) => (
         <div className="lifecycle-partition" key={target.key}>
           <label>
@@ -274,8 +277,8 @@ export function MembershipEditor({
               <ul>
                 {planned.pending.map((close) => (
                   <li key={close.executionKey}>
-                    {close.executionKey} · {close.quantity} contracts · cash{" "}
-                    {close.netCash} {execution?.currency}
+                    {close.executionKey} · {plural(close.quantity, "contract")}{" "}
+                    · cash {close.netCash} {execution?.currency}
                   </li>
                 ))}
               </ul>
@@ -286,7 +289,8 @@ export function MembershipEditor({
               <li
                 key={`${m.lifecycleId}-${m.allocation.executionKey}-${m.allocation.role}`}
               >
-                {m.allocation.role}: {m.quantity} contracts · cash {m.netCash}{" "}
+                {enumLabel(m.allocation.role)}: {plural(m.quantity, "contract")}{" "}
+                · cash {formatMoney(m.netCash, execution?.currency ?? "")}{" "}
                 {execution?.currency} · {m.allocation.executionKey}
               </li>
             ))}
@@ -313,8 +317,8 @@ export function MembershipEditor({
                   {lifecycleLabel(
                     candidates.find((c) => c.id === t.lifecycleId),
                   )}{" "}
-                  · {t.lifecycleId}: {t.quantity} contracts ·{" "}
-                  {shares ?? "Unknown"} shares reserved · opening cash{" "}
+                  · {t.lifecycleId}: {plural(t.quantity, "contract")} ·{" "}
+                  {plural(shares ?? "Unknown", "share")} reserved · opening cash{" "}
                   {cash ?? "Unavailable"} {execution?.currency} · cash moving
                   now{" "}
                   {callCashForTarget(planned.moving, targets, t.lifecycleId)}{" "}
@@ -476,7 +480,7 @@ export function SourcePartitionEditor({
                 >
                   {execution &&
                     `${execution.date ?? "Date unknown"} · ${execution.instrument.symbol} ${contractLabel(execution.instrument)} · `}
-                  {m.quantity} units · {m.allocation.role} ·{" "}
+                  {m.quantity} units · {enumLabel(m.allocation.role)} ·{" "}
                   {m.allocation.executionKey}
                 </option>
               );

@@ -236,7 +236,10 @@ const manual = { action: "manual", reason: "PARTIAL" } as const;
 
 it("shows position headings, action badges, explanations and the apply button", () => {
   const html = renderToStaticMarkup(
-    <ConnectionQueue data={queueData({ early: covered, late: kept })} />,
+    <ConnectionQueue
+      defaultOpen
+      data={queueData({ early: covered, late: kept })}
+    />,
   );
   expect(html).toContain(
     "A share position covers one short call per 100 shares at a time.",
@@ -254,7 +257,10 @@ it("shows position headings, action badges, explanations and the apply button", 
 
 it("disables apply and names the older manual row that blocks it", () => {
   const html = renderToStaticMarkup(
-    <ConnectionQueue data={queueData({ early: manual, late: covered })} />,
+    <ConnectionQueue
+      defaultOpen
+      data={queueData({ early: manual, late: covered })}
+    />,
   );
   expect(html).toContain("Apply recommended: connect 1");
   expect(html).toMatch(/disabled[^>]*>Apply recommended: connect 1/);
@@ -267,6 +273,7 @@ it("disables apply and names the older manual row that blocks it", () => {
 it("omits apply for the needs-your-choice group", () => {
   const html = renderToStaticMarkup(
     <ConnectionQueue
+      defaultOpen
       data={queueData({
         early: { action: "manual", reason: "MULTIPLE_POSITIONS" },
         late: manual,
@@ -277,7 +284,9 @@ it("omits apply for the needs-your-choice group", () => {
 });
 
 it("renders the list as before when no plans are attached", () => {
-  const html = renderToStaticMarkup(<ConnectionQueue data={queueData({})} />);
+  const html = renderToStaticMarkup(
+    <ConnectionQueue defaultOpen data={queueData({})} />,
+  );
   expect(html).not.toContain("Apply recommended");
   expect(html).not.toContain("Keep separate</span>");
   expect(html).not.toContain("connection-badge");
@@ -288,10 +297,42 @@ it("renders the list as before when no plans are attached", () => {
 
 it("titles rows with the readable contract and a correct plural", () => {
   const html = renderToStaticMarkup(
-    <ConnectionQueue data={queueData({ early: covered, late: kept })} />,
+    <ConnectionQueue
+      defaultOpen
+      data={queueData({ early: covered, late: kept })}
+    />,
   );
   expect(html).toContain("Nov20&#x27;26 105C");
   expect(html).toMatch(/Nov20&#x27;26 105C · 1 short call</);
   expect(html).not.toContain("short calls<");
   expect(html).not.toMatch(/XYZ · \d+ short call/);
+});
+
+it("starts as a compact summary with one apply-all action and no rows", () => {
+  const html = renderToStaticMarkup(
+    <ConnectionQueue data={queueData({ early: covered, late: kept })} />,
+  );
+  expect(html).toContain("2 connections need review · affects");
+  expect(html).toContain('aria-label="Review XYZ: 2 connections"');
+  expect(html).toContain('aria-expanded="false"');
+  expect(html).toContain("Show connection reviews");
+  expect(html).toContain("Apply all recommended: connect 1, keep 1 separate");
+  expect(html).not.toContain('type="checkbox"');
+  expect(html).not.toContain("Connect selected");
+});
+
+it("counts one connection in the singular and ties each checkbox to its label", () => {
+  const html = renderToStaticMarkup(
+    <ConnectionQueue
+      defaultOpen
+      data={queueData({ early: covered, late: kept })}
+    />,
+  );
+  expect(html).toContain(">2 connections</span>");
+  expect(html).not.toMatch(/>1 connections</);
+  const id = /<label class="connection-selection" for="([^"]+)">/.exec(
+    html,
+  )?.[1];
+  expect(id).toBeTruthy();
+  expect(html).toContain(`<input id="${id}" type="checkbox"`);
 });

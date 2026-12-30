@@ -176,6 +176,15 @@ async function setup(page: Page, closeQuantity = "2") {
   });
   await page.route("**/api/lifecycles**", (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/roll-chain"))
+      return route.fulfill({
+        json: {
+          buildId: `build-${state.build}`,
+          stale: false,
+          generatedAt: "2026-10-18T00:00:00Z",
+          chains: [],
+        },
+      });
     return route.fulfill({
       json:
         path === "/api/lifecycles"
@@ -310,13 +319,13 @@ test("lifecycle summary opens full timeline with assigned shares, protective put
     "ABC protective put: 1",
   );
   const table = page.getByRole("table", { name: "Lifecycle timeline" });
-  await expect(table).toContainText("assignment");
+  await expect(table).toContainText("Assignment");
   await expect(table).toContainText("ABC protective put");
   await expect(
     table.getByRole("link", { name: "Row 12" }).first(),
   ).toHaveAttribute("href", "/imports?import=import-one&row=12");
   await expect(page.getByText("No complete dated prices")).toBeVisible();
-  await expect(page.getByText("missing price:put")).toBeVisible();
+  await expect(page.getByText("Missing price:put")).toBeVisible();
 });
 
 test("attachment split previews exact reserved shares and cash, then survives rebuild", async ({
@@ -331,12 +340,12 @@ test("attachment split previews exact reserved shares and cash, then survives re
   await page.getByRole("button", { name: "Preview attachment" }).click();
   await expect(
     page.getByText(
-      "cycle-one: 1 contracts · 100 shares reserved · opening cash 200 USD · cash moving now 150 USD",
+      "cycle-one: 1 contract · 100 shares reserved · opening cash 200 USD · cash moving now 150 USD",
     ),
   ).toBeVisible();
   await expect(
     page.getByText(
-      "cycle-two: 1 contracts · 100 shares reserved · opening cash 200 USD · cash moving now 150 USD",
+      "cycle-two: 1 contract · 100 shares reserved · opening cash 200 USD · cash moving now 150 USD",
     ),
   ).toBeVisible();
   await page
@@ -476,7 +485,7 @@ test("manual valuation requires a complete dated snapshot and shows its timestam
   await expect(marks).toContainText("200 units at 95 USD");
   await expect(marks).toContainText("Nov20'26 100P · 1 unit at 1 USD");
   await page.getByRole("button", { name: "Save prices and rebuild" }).click();
-  await expect(page.getByText("2026-10-17T12:00:00Z · manual")).toBeVisible();
+  await expect(page.getByText("2026-10-17T12:00:00Z · Manual")).toBeVisible();
   expect(state.decisions[0]).toMatchObject({
     kind: "lifecycle_valuation",
     payload: {
@@ -739,7 +748,7 @@ test("a split attachment leaves indivisible closing contracts and their cash for
   await page.getByRole("button", { name: "Preview attachment" }).click();
   const pending = page.getByLabel("Closes requiring quantity review");
   await expect(pending).toContainText("call-close");
-  await expect(pending).toContainText("1 contracts");
+  await expect(pending).toContainText("1 contract");
   await expect(pending).toContainText("cash -100 USD");
   await expect(pending).toContainText("excluded from this preview");
   await expect(
@@ -748,7 +757,7 @@ test("a split attachment leaves indivisible closing contracts and their cash for
   for (const id of ["cycle-one", "cycle-two"]) {
     await expect(
       page.getByText(
-        `${id}: 1 contracts · 100 shares reserved · opening cash 200 USD · cash moving now 200 USD`,
+        `${id}: 1 contract · 100 shares reserved · opening cash 200 USD · cash moving now 200 USD`,
       ),
     ).toBeVisible();
   }
@@ -782,7 +791,7 @@ test("open lifecycle shows known broker realized P&L independently from dated pr
     page.getByText("Residual unrealized P&L", { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText("2026-10-17T12:00:00Z · manual", { exact: true }),
+    page.getByText("2026-10-17T12:00:00Z · Manual", { exact: true }),
   ).toBeVisible();
   state.valuation.realizedBrokerPnl = null;
   await page.reload();

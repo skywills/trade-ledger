@@ -55,6 +55,9 @@ export function serializeAnalyticsCsv(
           "underlying",
           "strategyType",
           "assetClass",
+          "tag",
+          "setup",
+          "mistake",
         ].includes(k),
       ),
     ),
@@ -80,6 +83,9 @@ export function serializeAnalyticsCsv(
     filterUnderlying: filters.underlying ?? "",
     filterAssetClass: filters.assetClass ?? "",
     filterStrategyType: filters.strategyType ?? "",
+    filterTag: filters.tag ?? "",
+    filterSetup: filters.setup ?? "",
+    filterMistake: filters.mistake ?? "",
     scope: query.scope,
     outcome: query.outcome ?? "",
     groupBy: query.groupBy ?? "",
@@ -143,6 +149,9 @@ export function serializeAnalyticsCsv(
       ["strategyType", result.byStrategyType],
       ["underlying", result.byUnderlying],
       ["month", result.monthly],
+      ["byTag", result.byTag ?? []],
+      ["bySetup", result.bySetup ?? []],
+      ["byMistake", result.byMistake ?? []],
     ] as const)
       for (const row of rows)
         for (const metric of [

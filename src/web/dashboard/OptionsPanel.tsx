@@ -4,6 +4,7 @@ import type { OptionAnalytics } from "../../shared/options.js";
 import { TableScroll } from "../components.js";
 import { Link } from "../navigation.js";
 import { rate } from "./KpiCards.js";
+import { SellerMetrics } from "./SellerMetrics.js";
 
 function OptionTable<T>({
   rows,
@@ -90,6 +91,7 @@ export function OptionsPanel({
   const money = (value: string | null) => formatMoney(value, currency);
   return (
     <>
+      {data.seller && <SellerMetrics data={data.seller} currency={currency} />}
       <OptionTable
         title="Option premium income"
         rows={data.premiums}

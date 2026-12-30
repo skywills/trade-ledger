@@ -1,15 +1,33 @@
+import "./journal.css";
 import { type KeyboardEvent, useMemo, useState } from "react";
-import { formatMoney } from "../../shared/money.js";
 import { type Execution, StrategyDetailSchema, useJson } from "../api.js";
-import { BuildBadge, ErrorPanel, Loading, TableScroll } from "../components.js";
+import {
+  BuildBadge,
+  ErrorPanel,
+  Loading,
+  Money,
+  TableScroll,
+} from "../components.js";
+import { enumLabel } from "../labels.js";
 import { LifecycleListSchema } from "../lifecycles/api.js";
 import { Link, useLocation } from "../navigation.js";
 import { DecisionEditor } from "../review/DecisionEditor.js";
 import { DecisionHistory } from "../review/DecisionHistory.js";
+import { formatTradeTime } from "../transactions/format.js";
 import { collectActualExpiries } from "./expiries.js";
+import { MergedEntries } from "./MergedEntries.js";
+import { RollChain } from "./RollChain.js";
+import { StrategyNotes } from "./StrategyNotes.js";
+import { StrategyTags } from "./StrategyTags.js";
 
 const TABS = ["Summary", "Allocations", "Lots", "History"] as const;
 type Tab = (typeof TABS)[number];
+
+/** A transaction named the way the ledger shows it, not by its storage key. */
+function executionLabel(execution: Execution | undefined, key: string): string {
+  if (execution === undefined) return key;
+  return `${execution.instrument.symbol} · ${formatTradeTime(execution.rawDateTime || execution.date)}`;
+}
 
 function sourceTarget(execution: Execution | undefined): string | null {
   const source = execution?.sources[0];
@@ -17,7 +35,7 @@ function sourceTarget(execution: Execution | undefined): string | null {
   return `/imports?import=${encodeURIComponent(source.importId)}&row=${source.rowNumber}`;
 }
 
-/** Strategy detail: source precision, ledger allocations, lots and decisions. */
+/** Strategy detail: amounts, ledger allocations, lots and decisions. */
 export function StrategyDetail({ id }: { id: string }) {
   const { search } = useLocation();
   const expected = new URLSearchParams(search).get("expectedBuildId");
@@ -30,6 +48,8 @@ export function StrategyDetail({ id }: { id: string }) {
     StrategyDetailSchema,
   );
   const [tab, setTab] = useState<Tab>("Summary");
+  // The corrections editor loads three pickers; fetch them only once opened.
+  const [advancedOpened, setAdvancedOpened] = useState(false);
 
   const executionByKey = useMemo(() => {
     const map = new Map<string, Execution>();
@@ -151,9 +171,9 @@ export function StrategyDetail({ id }: { id: string }) {
               <h3>Position</h3>
               <dl>
                 <dt>Type</dt>
-                <dd>{strategy.type.replaceAll("_", " ")}</dd>
+                <dd>{enumLabel(strategy.type)}</dd>
                 <dt>Status</dt>
-                <dd>{strategy.status.replaceAll("_", " ")}</dd>
+                <dd>{enumLabel(strategy.status)}</dd>
                 <dt>Currency</dt>
                 <dd>{strategy.currency}</dd>
                 <dt>Open date</dt>
@@ -173,23 +193,39 @@ export function StrategyDetail({ id }: { id: string }) {
               </dl>
             </section>
             <section className="card">
-              <h3>Profit, loss and cash</h3>
+              <h3>Profit, loss and cash · {strategy.currency}</h3>
               <dl>
-                <dt>Debit/credit (source precision)</dt>
+                <dt>Debit/credit</dt>
                 <dd className="num">
-                  {strategy.openingAmount ?? "Unavailable"}
+                  <Money
+                    value={strategy.openingAmount}
+                    currency={strategy.currency}
+                    showExact
+                  />
                 </dd>
-                <dt>Cashflow (source precision)</dt>
-                <dd className="num">{strategy.cashflow ?? "Unavailable"}</dd>
-                <dt>Broker realized P/L (source precision)</dt>
-                <dd className="num">{strategy.brokerPnl ?? "Unavailable"}</dd>
-                <dt>Reconstructed P/L (source precision)</dt>
+                <dt>Cashflow</dt>
                 <dd className="num">
-                  {strategy.reconstructedPnl ?? "Unavailable"}
+                  <Money
+                    value={strategy.cashflow}
+                    currency={strategy.currency}
+                    showExact
+                  />
                 </dd>
-                <dt>Debit/credit (display)</dt>
+                <dt>Broker realized P/L</dt>
                 <dd className="num">
-                  {formatMoney(strategy.openingAmount, strategy.currency)}
+                  <Money
+                    value={strategy.brokerPnl}
+                    currency={strategy.currency}
+                    showExact
+                  />
+                </dd>
+                <dt>Reconstructed P/L</dt>
+                <dd className="num">
+                  <Money
+                    value={strategy.reconstructedPnl}
+                    currency={strategy.currency}
+                    showExact
+                  />
                 </dd>
               </dl>
             </section>
@@ -207,12 +243,15 @@ export function StrategyDetail({ id }: { id: string }) {
                 <dt>Reasons</dt>
                 <dd>
                   {strategy.reasons.length > 0
-                    ? strategy.reasons.join(", ")
+                    ? strategy.reasons.map(enumLabel).join(", ")
                     : "—"}
                 </dd>
               </dl>
             </section>
           </div>
+        ) : null}
+        {tab === "Summary" ? (
+          <RollChain strategyId={id} expectedBuildId={expected} />
         ) : null}
 
         {tab === "Allocations" ? (
@@ -221,7 +260,7 @@ export function StrategyDetail({ id }: { id: string }) {
               <thead>
                 <tr>
                   <th>Role</th>
-                  <th>Execution</th>
+                  <th>Transaction</th>
                   <th>Quantity</th>
                   <th>Net cash</th>
                   <th>Broker P/L</th>
@@ -231,16 +270,27 @@ export function StrategyDetail({ id }: { id: string }) {
               </thead>
               <tbody>
                 {allocations.map((allocation) => {
-                  const target = sourceTarget(
-                    executionByKey.get(allocation.executionKey),
-                  );
+                  const execution = executionByKey.get(allocation.executionKey);
+                  const target = sourceTarget(execution);
                   return (
                     <tr key={`${allocation.executionKey}-${allocation.role}`}>
-                      <td>{allocation.role}</td>
-                      <td>{allocation.executionKey}</td>
+                      <td>{enumLabel(allocation.role)}</td>
+                      <td title={allocation.executionKey}>
+                        {executionLabel(execution, allocation.executionKey)}
+                      </td>
                       <td>{allocation.quantity}</td>
-                      <td>{allocation.netCash}</td>
-                      <td>{allocation.brokerPnl ?? "Unavailable"}</td>
+                      <td>
+                        <Money
+                          value={allocation.netCash}
+                          currency={strategy.currency}
+                        />
+                      </td>
+                      <td>
+                        <Money
+                          value={allocation.brokerPnl}
+                          currency={strategy.currency}
+                        />
+                      </td>
                       <td>{allocation.pnlEstimated ? "Yes" : "No"}</td>
                       <td>
                         {target === null ? (
@@ -288,7 +338,7 @@ export function StrategyDetail({ id }: { id: string }) {
                   return (
                     <tr key={target}>
                       <td>{lot.rowNumber}</td>
-                      <td>{lot.kind}</td>
+                      <td>{enumLabel(lot.kind)}</td>
                       <td>{lot.fields.Symbol ?? "—"}</td>
                       <td>
                         <Link to={target}>View source</Link>
@@ -309,7 +359,12 @@ export function StrategyDetail({ id }: { id: string }) {
             <ul>
               {links.map((link) => (
                 <li key={`${link.from}-${link.to}-${link.type}`}>
-                  {link.type}: {link.from} → {link.to}
+                  {enumLabel(link.type)} {link.from === id ? "to" : "from"}{" "}
+                  <Link
+                    to={`/strategies/${encodeURIComponent(link.from === id ? link.to : link.from)}`}
+                  >
+                    the linked strategy
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -317,12 +372,41 @@ export function StrategyDetail({ id }: { id: string }) {
         ) : null}
       </div>
 
-      <DecisionEditor
-        fixedStrategyId={id}
-        onSubmitted={detail.reload}
-        initialNotes={detail.data?.metadata.notes ?? null}
-        initialStopLoss={detail.data?.metadata.stopLoss ?? null}
+      <StrategyNotes
+        key={id}
+        strategyId={id}
+        notes={detail.data?.metadata.notes ?? null}
+        stopLoss={detail.data?.metadata.stopLoss ?? null}
+        onSaved={detail.reload}
       />
+      <MergedEntries entries={detail.data?.mergedEntries} />
+      <StrategyTags
+        key={`tags-${id}`}
+        strategyId={id}
+        onSaved={detail.reload}
+      />
+
+      <details
+        className="strategy-advanced"
+        data-testid="advanced-corrections"
+        onToggle={(event) => {
+          if (event.currentTarget.open) setAdvancedOpened(true);
+        }}
+      >
+        <summary>Advanced corrections</summary>
+        <p className="muted">
+          Fix how the journal grouped this strategy’s transactions, or leave out
+          an imported file. Each correction shows a summary to confirm before it
+          is saved.
+        </p>
+        {advancedOpened ? (
+          <DecisionEditor
+            fixedStrategyId={id}
+            advancedOnly
+            onSubmitted={detail.reload}
+          />
+        ) : null}
+      </details>
     </section>
   );
 }

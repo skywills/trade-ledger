@@ -1,6 +1,6 @@
 # Implementation status — TradeLedger
 
-Updated: 2026-10-16
+Updated: 2026-12-30
 
 **State:** All 15 planned areas have implementation artifacts in the repository. All 17 review findings were independently verified. The six P1 issues are fixed with regression tests and approved independent reviews; eleven P2 issues remain open. Implementation presence must not be treated as completed acceptance or release readiness.
 
@@ -10,6 +10,29 @@ Updated: 2026-10-16
 **Reviewed HEAD:** `812427c` — `docs: add setup and test-plan guides`.
 **Latest implementation change at review:** `2af5d66` — `fix(journal): surface retained-decision review diagnostics and harden packaging`.
 **Deployment:** Not verified by this review.
+
+## Branch additions — 2026-12-30
+
+Branch `fix/audit-2026-12-30-ui-ux` (uncommitted at the time of writing) adds:
+
+- UI and UX fixes across dashboard, journal, imports, review, transactions, lifecycles and chat.
+- Spread suggestions with combine and dismiss decisions.
+- Expiry and risk board on Open Positions.
+- Income ledger and tab (schema 12; needs a full rebuild).
+- Trade tags, with filters, breakdowns and CSV columns.
+- Option seller metrics and roll chains.
+- IBKR Flex fetch, off by default (schema 11).
+- Agent journal tools, including period review drafts saved on approval.
+
+Documented limits:
+
+- Calendars and diagonals are not suggested as spreads.
+- Roll links inside a combined (merged) strategy disappear.
+- Seller metrics cover single-leg short options only.
+- Flex fetch stages a preview and never commits on its own.
+- Notes and stop prices of a combined-away strategy are read-only on the surviving strategy. Its setup is shown only when the survivor has none.
+
+The Playwright specs added or changed on this branch have not been run. This section does not re-certify the earlier review status below.
 
 ## Dashboard addition — 2026-10-16
 
