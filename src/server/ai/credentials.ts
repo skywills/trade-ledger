@@ -9,6 +9,7 @@ import {
   sep,
 } from "node:path";
 import { AppError } from "../../shared/errors.js";
+import { FLEX_TOKEN_FILENAME } from "../flex/token-store.js";
 import type { ProfileMode } from "./profiles.js";
 
 /**
@@ -171,6 +172,24 @@ function isUnderRoot(path: string, root: string): boolean {
   return rel !== "" && !rel.startsWith("..") && !rel.startsWith(`..${sep}`);
 }
 
+/**
+ * Secret files that share the secrets directory but are not model
+ * credentials. A profile pointing at one would send it to that profile's
+ * endpoint as an API key, so they are refused by canonical name: a symlink
+ * with another name resolves to the same file and is refused too.
+ */
+const RESERVED_SECRET_FILENAMES: ReadonlySet<string> = new Set([
+  FLEX_TOKEN_FILENAME,
+]);
+
+function isReservedSecret(path: string): boolean {
+  const canonical = canonicalPath(path);
+  return (
+    RESERVED_SECRET_FILENAMES.has(basename(path)) ||
+    (canonical !== null && RESERVED_SECRET_FILENAMES.has(basename(canonical)))
+  );
+}
+
 export function createSecretResolver(
   options: SecretResolverOptions,
 ): SecretResolver {
@@ -194,6 +213,13 @@ export function createSecretResolver(
         throw new AppError(
           "CREDENTIAL_REF_NOT_ALLOWED",
           "The credential file is outside the configured secrets directory.",
+          400,
+        );
+      }
+      if (isReservedSecret(parsed.path)) {
+        throw new AppError(
+          "CREDENTIAL_REF_NOT_ALLOWED",
+          "That file is reserved for another service and cannot be used as a model credential.",
           400,
         );
       }
@@ -233,7 +259,8 @@ export function createSecretResolver(
         ref,
         kind: "file",
         label: parsed.path,
-        configured: allowed && existsSync(parsed.path),
+        configured:
+          allowed && !isReservedSecret(parsed.path) && existsSync(parsed.path),
       };
     },
   };
