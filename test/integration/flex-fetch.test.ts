@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import type { FastifyInstance } from "fastify";
 import { list } from "tar";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type AppContext, createApp } from "../../src/server/app.js";
 import { readConfig } from "../../src/server/config.js";
 import { FLEX_ALLOWED_HOSTS } from "../../src/server/flex/endpoints.js";
@@ -382,6 +382,18 @@ describe("flex token storage", () => {
   });
 });
 
+// Flex stages previews using the harness clock. The ordinary import route
+// checks expiry against Date, so run the commit at the same instant.
+async function commitPreview(h: Harness, previewId: string) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(h.clock);
+    return await call(h, "POST", `/api/imports/${previewId}/commit`);
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 describe("flex fetch runs", () => {
   it("stages a preview and stops for the user to commit", async () => {
     const h = await start();
@@ -429,11 +441,7 @@ describe("flex fetch runs", () => {
     expect(preview.counts.executions).toBe(1);
 
     // The ordinary commit route finishes the import.
-    const commit = await call(
-      h,
-      "POST",
-      `/api/imports/${run.previewId}/commit`,
-    );
+    const commit = await commitPreview(h, run.previewId);
     expect(commit.status).toBe(200);
     expect(commit.body.duplicate).toBe(false);
     const after = (await call(h, "GET", "/api/flex/runs")).body.runs[0];
@@ -452,11 +460,7 @@ describe("flex fetch runs", () => {
     await configure(h);
     h.replies.push(sendOk(), CSV);
     const first = await fetchAndWait(h);
-    const commit = await call(
-      h,
-      "POST",
-      `/api/imports/${first.run.previewId}/commit`,
-    );
+    const commit = await commitPreview(h, first.run.previewId);
 
     h.replies.push(sendOk("1122334455"), CSV);
     const second = await fetchAndWait(h);
