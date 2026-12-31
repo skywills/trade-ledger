@@ -1,6 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { ModelsResponseSchema } from "../../shared/api.js";
 import type { PendingDto, ThreadDetailDto } from "../../shared/chat-api.js";
-import { ApiError } from "../api.js";
+import { modelRefFor } from "../../shared/model-ref.js";
+import { ApiError, useJson } from "../api.js";
 import { ErrorPanel, Loading } from "../components.js";
 import { useQuery } from "../navigation.js";
 import { ProposalList } from "../review/ProposalList.js";
@@ -23,6 +31,10 @@ function ThreadHeader({
   thread: ThreadDetailDto["thread"];
   onChanged: () => void;
 }) {
+  const { data } = useJson("/api/models", ModelsResponseSchema);
+  const profile = data?.profiles.find(
+    (p) => p.id === thread.profileId && thread.modelRef === modelRefFor(p),
+  );
   const tokens = thread.usage.generatedTokens;
   const coverage =
     thread.usage.costCoverage ??
@@ -32,15 +44,34 @@ function ThreadHeader({
       ? `$${thread.cost}`
       : coverage === "partial"
         ? `Known cost $${thread.cost} (partially priced)`
-        : "Cost unavailable";
+        : null;
   return (
     <header className="thread-header">
       <div className="thread-heading">
         <h2>{thread.title}</h2>
-        <p className="muted">
-          {thread.modelRef} · {cost}
-          {tokens > 0 ? ` · ${tokens.toLocaleString("en-US")} tokens` : ""}
-        </p>
+        <details className="model-info">
+          <summary>
+            <span className="model-name">
+              {profile?.name ?? thread.modelRef.replace(/^[^/]+\//, "")}
+            </span>
+            {profile && (
+              <span className="profile-mode">
+                {profile.mode === "local" ? "Local" : "Cloud"}
+              </span>
+            )}
+          </summary>
+          <div className="model-panel">
+            {profile?.modelId ?? thread.modelRef}
+            <div>
+              {tokens.toLocaleString("en-US")} generated tokens
+              {cost && ` · ${cost}`}
+            </div>
+            {profile && (
+              <div>Max tokens {profile.maxTokens.toLocaleString("en-US")}</div>
+            )}
+            <a href="/maintenance#model-profiles">Model settings</a>
+          </div>
+        </details>
       </div>
       <ThreadActions thread={thread} onChanged={onChanged} />
     </header>
@@ -99,26 +130,109 @@ function TurnAnnouncer({
   );
 }
 
+// Runs are scoped to a single turn. Older databases only have timestamps.
 function MessageList({
   state,
   detail,
+  reload,
+  recover,
 }: {
   state: ThreadState;
   detail: ThreadDetailDto;
+  reload: () => void;
+  recover: ((text: string, retry: boolean) => void) | undefined;
 }) {
+  const replies = detail.messages
+    .filter((m) => m.role === "assistant")
+    .reverse();
+  const groups = new Map<string | undefined, ThreadDetailDto["runs"]>();
+  for (const run of detail.runs) {
+    if (!run.proposals.length) continue;
+    const time = Date.parse(run.createdAt);
+    const index = replies.findIndex((m) => Date.parse(m.createdAt) <= time);
+    const owner = replies[index];
+    const previous = replies[index + 1];
+    // A millisecond tie cannot establish which reply owns the proposal.
+    const id =
+      owner &&
+      previous &&
+      (Date.parse(previous.createdAt) === Date.parse(owner.createdAt) ||
+        Date.parse(owner.createdAt) === time)
+        ? undefined
+        : owner?.id;
+    const group = groups.get(id) ?? [];
+    group.push(run);
+    groups.set(id, group);
+  }
+  const cards = (id?: string) =>
+    groups
+      .get(id)
+      ?.map((run) => (
+        <ProposalList key={run.id} run={run} onChanged={reload} compact />
+      ));
   return (
     <div className="message-list">
-      {detail.messages.map((m) => (
-        <MessageItem
-          key={m.id}
-          message={m}
-          text={messageText(state, m)}
-          thinking={messageThinking(state, m)}
-          tools={messageTools(state, m)}
-        />
-      ))}
+      {detail.messages.map((m, i) => {
+        const prompt = detail.messages[i - 1];
+        return (
+          <MessageItem
+            key={m.id}
+            message={m}
+            text={messageText(state, m)}
+            thinking={messageThinking(state, m)}
+            tools={messageTools(state, m)}
+            prompt={prompt?.role === "user" ? prompt : undefined}
+            recover={recover}
+          >
+            {cards(m.id)}
+          </MessageItem>
+        );
+      })}
+      {cards()}
     </div>
   );
+}
+
+function useHistory(ready: boolean) {
+  const viewport = useRef<HTMLElement>(null);
+  const follow = useRef(true);
+  const [away, setAway] = useState(false);
+  function latest() {
+    follow.current = true;
+    const el = viewport.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    setAway(false);
+  }
+  const onScroll = useCallback(() => {
+    const el = viewport.current;
+    if (!el) return;
+    follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 48;
+    setAway(!follow.current);
+  }, []);
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!ready || !el) return;
+    const sync = () => {
+      if (follow.current) el.scrollTop = el.scrollHeight;
+    };
+    sync();
+    // Expanding old activity should not yank the reader to the bottom.
+    const readDetails = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest("summary")) {
+        follow.current = false;
+        requestAnimationFrame(onScroll);
+      }
+    };
+    el.addEventListener("click", readDetails);
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => {
+      observer.disconnect();
+      el.removeEventListener("click", readDetails);
+    };
+  }, [ready, onScroll]);
+  return { viewport, latest, away, onScroll };
 }
 
 function useStop(cancel: () => Promise<unknown>) {
@@ -175,6 +289,12 @@ export function ThreadView({
 }) {
   const { state, send, cancel, answer, reload } = useThread(threadId);
   const query = useQuery();
+  const history = useHistory(state.detail !== null);
+  const [recovery, setRecovery] = useState<{
+    text: string;
+    retry: boolean;
+    nonce: number;
+  }>();
   const { stop, stopError, stopping } = useStop(cancel);
   const title = state.detail?.thread.title;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the title is the trigger
@@ -188,7 +308,7 @@ export function ThreadView({
       <Loading label="Loading conversation" />
     );
   }
-  const { thread, runs } = state.detail;
+  const { thread } = state.detail;
   const running = thread.status === "running" || thread.status === "waiting";
   const limited = thread.status === "limit_reached";
   const pending = state.pending;
@@ -206,26 +326,46 @@ export function ThreadView({
         pending={pending}
         expiredRequestId={state.expiredRequestId}
       />
-      <MessageList state={state} detail={state.detail} />
-      {runs
-        .filter((r) => r.proposals.length > 0)
-        .map((run) => (
-          <ProposalList
-            key={run.id}
-            run={run}
-            onChanged={() => void reload()}
+      <section
+        className="history"
+        aria-label="Conversation history"
+        ref={history.viewport}
+        onScroll={history.onScroll}
+      >
+        <div>
+          <MessageList
+            state={state}
+            detail={state.detail}
+            reload={reload}
+            recover={
+              running || limited
+                ? undefined
+                : (text, retry) => {
+                    setRecovery((prev) => ({
+                      text,
+                      retry,
+                      nonce: (prev?.nonce ?? 0) + 1,
+                    }));
+                  }
+            }
           />
-        ))}
-      {pending !== null ? (
-        <InteractionCard
-          key={pending.requestId}
-          pending={pending}
-          onAnswer={(reply) => answer(pending.requestId, reply)}
-        />
-      ) : null}
-      <Notices stopError={stopError} error={state.error} limited={limited} />
+          {pending !== null ? (
+            <InteractionCard
+              key={pending.requestId}
+              pending={pending}
+              onAnswer={(reply) => answer(pending.requestId, reply)}
+            />
+          ) : null}
+          <Notices
+            stopError={stopError}
+            error={state.error}
+            limited={limited}
+          />
+        </div>
+      </section>
       <div className="composer-dock">
         <Composer
+          onLatest={history.away ? history.latest : undefined}
           key={threadId}
           disabled={running || limited}
           initialText={query.get("prefill") ?? ""}
@@ -236,7 +376,11 @@ export function ThreadView({
                 ? "The agent is replying…"
                 : "Ask a follow-up…"
           }
-          onSend={send}
+          recovery={recovery}
+          onSend={async (message) => {
+            await send(message);
+            history.latest();
+          }}
           onStop={running ? stop : undefined}
           footer={
             pending && (

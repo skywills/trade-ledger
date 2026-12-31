@@ -392,3 +392,62 @@ describe("grouping phase contracts", () => {
     expect(result.issues).toEqual([]);
   });
 });
+
+describe("full exits across orders with simultaneous fills", () => {
+  for (const instrument of [put, stock]) {
+    it(
+      "consumes every remaining " +
+        instrument.assetClass +
+        " lot when their order cannot affect ownership",
+      () => {
+        const a = execution("a", instrument, "1", "-10", 1, "open");
+        const b = execution("b", instrument, "1", "-11", 1, "open");
+        a.brokerIds = b.brokerIds = { IBOrderID: "same" };
+        const c = execution("c", instrument, "2", "-24", 2, "open");
+        const exit = execution(
+          "exit",
+          instrument,
+          "-4",
+          "0",
+          4,
+          "close",
+          instrument === stock ? "trade" : "expiry",
+        );
+        for (const inputs of [
+          [a, b, c, exit],
+          [exit, c, b, a],
+        ]) {
+          const result = groupStrategies(ledger(inputs), [], resolveId);
+          expect(result.strategies.map((s) => s.status)).toEqual([
+            "closed",
+            "closed",
+          ]);
+          expect(result.issues.map((i) => i.code)).not.toContain(
+            "MISSING_OPENING",
+          );
+          expect(
+            result.allocations
+              .filter((x) => x.role === "close")
+              .map((x) => x.quantity),
+          ).toEqual(["-2", "-2"]);
+        }
+      },
+    );
+  }
+  it("leaves a partial exit that would require choosing a tied fill for review", () => {
+    const a = open("a", "1"),
+      b = open("b", "1");
+    a.brokerIds = b.brokerIds = { IBOrderID: "same" };
+    const result = groupStrategies(
+      ledger([
+        a,
+        b,
+        execution("c", stock, "2", "-20", 2, "open"),
+        execution("exit", stock, "-3", "30", 4, "close"),
+      ]),
+      [],
+      resolveId,
+    );
+    expect(result.strategies.some((s) => s.status === "unresolved")).toBe(true);
+  });
+});

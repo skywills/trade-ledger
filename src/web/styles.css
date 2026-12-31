@@ -1310,17 +1310,18 @@ button.chip-remove {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  min-height: calc(100dvh - 64px - var(--space-8) - var(--space-6));
+  height: 100%;
+  min-height: 0;
 }
 
 .thread-header {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  position: relative;
+  z-index: 12;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding-bottom: var(--space-3);
+  padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--border);
 }
 
@@ -1438,17 +1439,14 @@ button.chip-remove {
 }
 
 .thinking-block {
-  margin-bottom: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  margin-bottom: var(--space-1);
   font-size: var(--text-sm);
 }
 
 .thinking-block > summary {
-  padding: var(--space-3) var(--space-4);
   cursor: pointer;
-  color: var(--text);
+  color: var(--text-muted);
+  padding: var(--space-1) 0;
 }
 
 .thinking-state {
@@ -1461,7 +1459,8 @@ button.chip-remove {
 }
 
 .thinking-content {
-  padding: 0 var(--space-4) var(--space-3);
+  border-left: 2px solid var(--border);
+  padding: var(--space-2) var(--space-3);
 }
 
 .thinking-content > :last-child {
@@ -1661,15 +1660,6 @@ button.chip-remove {
   background: var(--surface);
 }
 
-/* Composer pinned to the bottom of a conversation */
-.composer-dock {
-  position: sticky;
-  bottom: 0;
-  z-index: 10;
-  padding: var(--space-3) 0 var(--space-4);
-  background: linear-gradient(to bottom, transparent, var(--bg) 30%);
-}
-
 /* --bp-narrow */
 @media (max-width: 768px) {
   .chat-page {
@@ -1699,10 +1689,6 @@ button.chip-remove {
 
   .chat-user {
     max-width: 92%;
-  }
-
-  .thread-view {
-    min-height: auto;
   }
 }
 
@@ -1915,4 +1901,238 @@ table[aria-label="Trade lifecycles"] th {
 }
 .chat-page:has(.journal-entry) .thread-list {
   display: none;
+}
+
+/* Keep the header and composer outside the scrolling transcript. */
+.app-shell:has(.thread-view) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+}
+.app-main:has(.thread-view) {
+  width: 100%;
+  min-height: 0;
+  padding-block: var(--space-3);
+}
+.chat-page:has(.thread-view) {
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr);
+}
+.chat-main:has(.thread-view) {
+  height: 100%;
+  min-height: 0;
+}
+.model-info summary {
+  display: flex;
+  align-items: center;
+}
+.model-info summary::before {
+  content: "▸";
+  margin-right: 5px;
+}
+.model-info[open] summary::before {
+  content: "▾";
+}
+.thread-heading h2,
+.model-name {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.model-info {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.thread-actions summary,
+.model-info summary,
+.proposal-card summary,
+.reply-error summary {
+  cursor: pointer;
+  padding-block: var(--space-1);
+}
+.profile-mode {
+  margin-left: var(--space-2);
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-size: var(--text-xs);
+}
+.thread-actions {
+  flex: none;
+}
+.thread-actions summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+}
+.thread-actions summary:hover,
+.thread-actions[open] summary {
+  background: var(--accent-soft);
+}
+.thread-menu,
+.model-panel {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 2;
+  width: min(20rem, 100%);
+  max-height: 55dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2);
+  background: var(--surface);
+}
+.model-panel {
+  left: 0;
+  right: auto;
+  line-height: 1.8;
+}
+.thread-menu > .action-row {
+  margin: 0;
+  display: grid;
+}
+.thread-menu > .action-row .danger {
+  color: var(--danger);
+  background: var(--surface);
+  border-color: var(--border);
+}
+.history {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4) var(--space-2);
+  scroll-padding-block: 1rem;
+}
+.history:focus-visible {
+  outline-offset: -2px;
+}
+.history .proposal-list > ul {
+  margin-block: var(--space-2);
+}
+.trade-summary {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.reply-error {
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border-left: 3px solid var(--danger);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+.reply-error strong {
+  color: var(--danger);
+}
+.reply-error p {
+  margin: var(--space-1) 0;
+}
+.recovery-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-block: var(--space-2);
+}
+.reply-error summary,
+.proposal-card summary {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.composer-dock {
+  position: relative;
+  padding: var(--space-2) 0 0;
+  background: var(--bg);
+}
+.composer-dock .composer {
+  max-height: 36dvh;
+  overflow: auto;
+  padding: 3px;
+}
+.composer-dock .composer-box {
+  box-shadow: var(--shadow-1);
+  gap: var(--space-1);
+  padding: var(--space-2);
+}
+.composer-dock textarea {
+  min-height: 2rem;
+  max-height: 15dvh;
+}
+button.jump-latest {
+  border-radius: var(--radius-pill);
+  padding-inline: var(--space-2);
+  white-space: nowrap;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: transparent;
+  font-size: var(--text-sm);
+}
+@media (max-width: 768px) {
+  .chat-page:has(.thread-view) {
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+  .app-main:has(.thread-view) {
+    padding: var(--space-2) var(--space-3);
+  }
+  .chat-page:has(.thread-view) .thread-list {
+    position: relative;
+    top: auto;
+    z-index: 14;
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: space-between;
+    overflow: visible;
+    gap: 0;
+  }
+  .chat-page:has(.thread-view) .thread-drawer {
+    flex: 0 1 auto;
+  }
+  .chat-page:has(.thread-view) .thread-drawer summary {
+    min-height: 44px;
+    padding-inline: 0;
+  }
+  .chat-page:has(.thread-view) .new-thread span {
+    display: none;
+  }
+  .chat-page:has(.thread-view) .new-thread {
+    width: 44px;
+    gap: 0;
+    padding: 0;
+  }
+  .chat-page:has(.thread-view) .drawer-content {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: var(--surface);
+    max-height: 60dvh;
+    overflow: auto;
+    box-shadow: var(--shadow-2);
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+  }
+  .thread-heading h2 {
+    font-size: var(--text-base);
+  }
+  .history {
+    padding-inline: var(--space-1);
+  }
+  .history .proposal-card {
+    flex-direction: column;
+  }
+  .history .proposal-card > div {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .history summary {
+    min-height: 44px;
+  }
 }

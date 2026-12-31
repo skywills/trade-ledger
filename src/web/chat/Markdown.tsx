@@ -19,7 +19,18 @@ function InlineText({ text }: { text: string }) {
             </a>
           );
         if (token.kind === "strong")
-          return <strong key={key}>{token.text}</strong>;
+          return (
+            <strong key={key}>
+              {token.text.split(/(`[^`]+`)/g).map((piece, index) =>
+                index % 2 ? (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: immutable inline code segments
+                  <code key={index}>{piece.slice(1, -1)}</code>
+                ) : (
+                  piece
+                ),
+              )}
+            </strong>
+          );
         if (token.kind === "em") return <em key={key}>{token.text}</em>;
         if (token.kind === "code") return <code key={key}>{token.text}</code>;
         return <span key={key}>{token.text}</span>;
@@ -79,7 +90,11 @@ function BlockView({ block }: { block: Block }) {
           <InlineText text={item} />
         </li>
       ));
-      return block.ordered ? <ol>{items}</ol> : <ul>{items}</ul>;
+      return block.ordered ? (
+        <ol start={block.start}>{items}</ol>
+      ) : (
+        <ul>{items}</ul>
+      );
     }
     case "table":
       return <Table block={block} />;

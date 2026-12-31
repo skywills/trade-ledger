@@ -14,7 +14,7 @@ import type { CostCoverage } from "../../shared/chat-api.js";
 import type { Id } from "../../shared/domain.js";
 import { AppError } from "../../shared/errors.js";
 import type { Store } from "../storage/database.js";
-import { wireProviderId } from "./catalog.js";
+
 import type { SecretResolver } from "./credentials.js";
 import {
   defaultProfileId,
@@ -75,10 +75,7 @@ export function resolveProfile(
   return profile;
 }
 
-/** The nax-agent model string a session for this profile is pinned to. */
-export function modelRefFor(profile: LlmProfileSnapshot): string {
-  return `${wireProviderId(profile)}/${profile.modelId}`;
-}
+export { modelRefFor } from "../../shared/model-ref.js";
 
 export interface HostedSessionOptions {
   readonly store: Store;

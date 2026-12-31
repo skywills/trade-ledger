@@ -6,6 +6,8 @@ import type {
 } from "../../shared/domain.js";
 import { groupBy } from "../../shared/group-by.js";
 import type { LifecycleProjection } from "../../shared/lifecycles.js";
+import { describeLegs } from "../strategies/description.js";
+import { classifyLegs, yearOf } from "../strategies/matching.js";
 import { compareLifecycleTime } from "./chronology.js";
 import { refKey, sum } from "./membership.js";
 export function recomputeLifecycles(
@@ -112,6 +114,36 @@ export function recomputeLifecycles(
     const dates = members
       .map((m) => exec.get(m.allocation.executionKey)?.date ?? "")
       .sort();
+    // A membership decision can keep an orphan close as the durable owner
+    // and move the opening lots to it. Only use that reverse correction for
+    // one fully covered close. The chronology check above still applies.
+    const rootClose = members.find(
+      (m) =>
+        m.allocation.role === "close" &&
+        m.allocation.executionKey === l.originOpeningExecutionKey,
+    );
+    const closing = rootClose && exec.get(rootClose.allocation.executionKey);
+    const openings = members.filter((m) => m.allocation.role === "open");
+    const matchedRoot =
+      l.originStrategyType === "unresolved" &&
+      rootClose &&
+      closing &&
+      (closing.event === "trade" || closing.event === "expiry") &&
+      !l.positions.length &&
+      openings.length > 0 &&
+      openings.length === members.length - 1 &&
+      openings.every((m) => {
+        const e = exec.get(m.allocation.executionKey);
+        return (
+          correctedRefs.has(refKey(m.allocation)) &&
+          e?.event === "trade" &&
+          e.instrument.key === closing.instrument.key &&
+          new Decimal(m.quantity).isNegative() !==
+            new Decimal(rootClose.quantity).isNegative()
+        );
+      })
+        ? rootClose.allocation
+        : null;
     const correctedOrphan = (s: Projection["strategies"][number]) => {
       const rows = allocationsByStrategy.get(s.id) ?? [];
       return (
@@ -119,7 +151,8 @@ export function recomputeLifecycles(
         rows.every(
           (a) =>
             a.role === "close" &&
-            correctedRefs.has(refKey(a)) &&
+            (correctedRefs.has(refKey(a)) ||
+              (matchedRoot !== null && refKey(matchedRoot) === refKey(a))) &&
             exec.get(a.executionKey)?.event !== "unsupported",
         ) &&
         s.reasons.every((r) =>
@@ -151,6 +184,18 @@ export function recomputeLifecycles(
       : l.positions.length
         ? "open"
         : "closed";
+    if (matchedRoot && closing && l.complete && l.status === "closed") {
+      // A corrected lot can be just one leg from a larger strategy.
+      const legs = openings.map((m) => ({
+        instrument: closing.instrument,
+        quantity: m.quantity,
+      }));
+      l.type = classifyLegs(legs);
+      l.originStrategyType = l.type;
+      l.description = describeLegs(l.type, legs);
+      l.expiry = closing.instrument.expiry;
+      l.expiryYear = yearOf(l.expiry);
+    }
     l.openingDate = dates[0] ?? null;
     l.closeDate = l.status === "closed" ? (dates.at(-1) ?? null) : null;
     l.stage =
