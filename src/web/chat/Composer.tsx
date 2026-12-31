@@ -92,6 +92,8 @@ export function Composer({
   autoFocus = false,
   footer,
   prefill,
+  recovery,
+  onLatest,
   onStop,
   stopping = false,
 }: {
@@ -103,6 +105,8 @@ export function Composer({
   placeholder?: string;
   autoFocus?: boolean;
   footer?: ReactNode;
+  recovery?: { text: string; retry: boolean; nonce: number } | undefined;
+  onLatest?: (() => void) | undefined;
   /** Replaces the text (keeping attachments) whenever `nonce` changes. */
   prefill?: { text: string; nonce: number };
 }) {
@@ -123,11 +127,30 @@ export function Composer({
     textArea.current?.focus();
   }, [prefillNonce]);
 
+  const recovered = useRef(0);
+  useEffect(() => {
+    if (!recovery || recovery.nonce === recovered.current) return;
+    recovered.current = recovery.nonce;
+    textArea.current?.focus();
+    if (
+      sending ||
+      uploading ||
+      staged.length ||
+      (text && text !== recovery.text)
+    ) {
+      setError("Finish or clear your current draft and attachments first.");
+      return;
+    }
+    setError(null);
+    setText(recovery.text);
+    if (recovery.retry) void submit(recovery.text);
+  });
+
   async function upload(files: FileList | null) {
     const csvs = Array.from(files ?? []).filter((f) =>
       f.name.toLowerCase().endsWith(".csv"),
     );
-    if (csvs.length === 0 || disabled || uploading) return;
+    if (csvs.length === 0 || disabled || uploading || sending) return;
     setUploading(true);
     setError(null);
     try {
@@ -140,8 +163,8 @@ export function Composer({
     }
   }
 
-  async function submit() {
-    const trimmed = text.trim();
+  async function submit(value = text) {
+    const trimmed = value.trim();
     if (trimmed === "" || disabled || uploading || sendingRef.current) return;
     sendingRef.current = true;
     setSending(true);
@@ -204,6 +227,7 @@ export function Composer({
           data-testid="composer-input"
           aria-label="Message"
           placeholder={placeholder}
+          readOnly={sending}
           value={text}
           maxLength={8000}
           rows={1}
@@ -228,7 +252,7 @@ export function Composer({
             data-testid="composer-attach"
             aria-label="Attach CSV"
             title="Attach IBKR Flex CSV"
-            disabled={uploading || disabled}
+            disabled={uploading || disabled || sending}
             onClick={() => fileInput.current?.click()}
           >
             <PaperclipIcon />
@@ -242,11 +266,22 @@ export function Composer({
             aria-label="CSV files"
             onChange={(e) => void upload(e.target.files)}
           />
-          <span className="composer-hint">
-            {uploading
-              ? "Uploading…"
-              : "Enter to send · Shift+Enter for a new line"}
-          </span>
+          {onLatest ? (
+            <button
+              type="button"
+              className="jump-latest"
+              aria-label="Jump to latest"
+              onClick={onLatest}
+            >
+              ↓ Latest
+            </button>
+          ) : (
+            <span className="composer-hint">
+              {uploading
+                ? "Uploading…"
+                : "Enter to send · Shift+Enter for a new line"}
+            </span>
+          )}
           {onStop !== undefined ? (
             <button
               type="button"

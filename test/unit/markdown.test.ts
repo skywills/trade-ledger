@@ -83,3 +83,10 @@ describe("parseBlocks performance", () => {
     expect(performance.now() - started).toBeLessThan(100);
   });
 });
+
+it("keeps numbering when a reply separates numbered findings with blank lines", () => {
+  expect(parseBlocks("1. One\n\n2. Two")[1]).toMatchObject({
+    kind: "list",
+    start: 2,
+  });
+});

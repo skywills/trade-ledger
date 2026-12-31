@@ -193,3 +193,13 @@ it("retains tool failure details in persisted records and live frames", () => {
     data: { error: "Proposal rejected: payload.source is required" },
   });
 });
+
+it("separates adjacent rounds in saved text and streaming deltas without splitting tokens", () => {
+  const acc = new TurnAccumulator("m");
+  acc.apply(ev({ type: "text_delta", round: 1, text: "Looking." }));
+  expect(
+    acc.apply(ev({ type: "text_delta", round: 2, text: "Fo" }))[0]?.data,
+  ).toMatchObject({ offset: 8, text: "\n\nFo" });
+  acc.apply(ev({ type: "text_delta", round: 2, text: "und." }));
+  expect(acc.finalContent()).toBe("Looking.\n\nFound.");
+});

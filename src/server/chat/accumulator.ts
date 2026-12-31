@@ -226,6 +226,11 @@ export class TurnAccumulator {
   private delta(round: number, text: string, thinking = false): ChatFrame[] {
     this.startRound(round);
     const offset = thinking ? this.thinking.length : this.text.length;
+    // Include the separator in the delta so replay offsets and resets agree.
+    const previous = thinking ? this.committedThinking : this.committed;
+    const current = thinking ? this.currentThinking : this.current;
+    if (!current && /\S$/.test(previous) && /^\S/.test(text))
+      text = `\n\n${text}`;
     if (thinking) this.currentThinking += text;
     else this.current += text;
     return [

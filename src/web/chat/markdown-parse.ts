@@ -9,7 +9,7 @@ export type Align = "left" | "right" | "center" | null;
 export type Block =
   | { kind: "heading"; level: number; text: string }
   | { kind: "paragraph"; text: string }
-  | { kind: "list"; ordered: boolean; items: string[] }
+  | { kind: "list"; ordered: boolean; start?: number; items: string[] }
   | { kind: "table"; header: string[]; align: Align[]; rows: string[][] }
   | { kind: "code"; text: string };
 
@@ -102,7 +102,10 @@ function readList(lines: string[], start: number, ordered: boolean): Step {
     i += 1;
     match = pattern.exec(lines[i] ?? "");
   }
-  return { block: { kind: "list", ordered, items }, next: i };
+  const first = ordered ? Number.parseInt(lines[start] ?? "", 10) : 1;
+  const numbering =
+    Number.isSafeInteger(first) && first !== 1 ? { start: first } : {};
+  return { block: { kind: "list", ordered, ...numbering, items }, next: i };
 }
 
 function readParagraph(lines: string[], start: number): Step {

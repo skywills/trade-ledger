@@ -69,6 +69,16 @@ test("reaches conversations older than the first hundred", async ({ page }) => {
   });
   await page.goto("/chat");
   await expect(page.locator(".thread-drawer summary")).toContainText("101");
+  await page.route("**/api/chat/threads/80", (route) =>
+    route.fulfill({
+      json: { thread: { ...thread, id: "80" }, messages: [], runs: [] },
+    }),
+  );
+  await page.getByRole("link", { name: /Thread 80/ }).click();
+  await expect(
+    page.getByRole("region", { name: "Conversation history" }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: /Thread 80/ })).toBeInViewport();
   await page.getByRole("button", { name: "Older conversations" }).click();
   await expect(page.getByRole("link", { name: /Thread 101/ })).toHaveAttribute(
     "href",
@@ -98,7 +108,12 @@ test("displays known and missing cost coverage after reopening a conversation", 
       }),
     );
     await page.goto("/chat/sample");
-    await expect(page.locator(".thread-heading")).toContainText(expected!);
+    await page.locator(".model-info summary").click();
+    if (coverage === "unpriced")
+      await expect(page.locator(".thread-heading")).not.toContainText(
+        expected!,
+      );
+    else await expect(page.locator(".thread-heading")).toContainText(expected!);
     await page.unroute("**/api/chat/threads/sample");
   }
 });
@@ -247,4 +262,228 @@ test("announces a timed approval while preserving a typed draft and focus", asyn
   ).toHaveCount(1);
   await expect(page.getByTestId("approval-allow")).toBeDisabled();
   await expect(composer).toHaveValue("Draft response");
+});
+
+test("opens at the latest reply, returns from history and recovers a failed prompt", async ({
+  page,
+}) => {
+  const messages = Array.from({ length: 40 }, (_, seq) => ({
+    id: String(seq),
+    seq,
+    role: seq % 2 ? "assistant" : "user",
+    attachments: [],
+    tools: [],
+    status: seq === 39 ? "failed" : "complete",
+    error: seq === 39 ? "fail-adapter-error" : null,
+    createdAt: new Date(Date.UTC(2026, 0, 1, 0, seq)).toISOString(),
+    content: "Entry " + seq,
+  }));
+  await page.route("**/api/chat/threads/sample", (route) =>
+    route.fulfill({ json: { thread, messages, runs: [] } }),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/chat/sample");
+  await expect(page.getByText("Entry 39", { exact: true })).toBeInViewport();
+  await expect(
+    page.getByText("fail-adapter-error", { exact: true }),
+  ).toBeHidden();
+  const history = page.getByRole("region", { name: "Conversation history" });
+  await history.evaluate((el) => (el.scrollTop = 0));
+  await expect(page.getByText("Entry 0", { exact: true })).toBeInViewport();
+  const jump = page.getByRole("button", { name: "Jump to latest" });
+  await expect(jump).toBeVisible();
+  expect((await jump.boundingBox())!.y).toBeGreaterThanOrEqual(
+    await history.evaluate((el) => el.getBoundingClientRect().bottom - 1),
+  );
+  await jump.click();
+  await page.getByRole("button", { name: "Edit prompt" }).click();
+  await expect(page.getByTestId("composer-input")).toHaveValue("Entry 38");
+  await expect(page.getByTestId("composer-input")).toBeFocused();
+});
+
+test("retry preserves unrelated drafts and sends just the failed prompt once", async ({
+  page,
+}) => {
+  const messages = ["Check positions", "Partial"].map((content, seq) => ({
+    content,
+    seq,
+    id: String(seq),
+    role: seq ? "assistant" : "user",
+    attachments: [],
+    tools: [],
+    status: seq ? "failed" : "complete",
+    error: seq ? "fail-adapter-error" : null,
+    createdAt: thread.createdAt,
+  }));
+  const sent: string[] = [];
+  let release = () => {};
+  const response = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/chat/threads/sample", (route) =>
+    route.fulfill({ json: { thread, messages, runs: [] } }),
+  );
+  await page.route("**/api/chat/threads/sample/messages", async (route) => {
+    sent.push(route.request().postDataJSON().text);
+    await response;
+    return route.fulfill({
+      json: { userMessageId: "2", assistantMessageId: "3" },
+    });
+  });
+  await page.goto("/chat/sample");
+  const draft = page.getByTestId("composer-input");
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await draft.fill("Unsaved");
+  await retry.click();
+  await expect(draft).toHaveValue("Unsaved");
+  await expect(page.getByRole("alert")).toContainText("draft");
+  await draft.clear();
+  await retry.click();
+  try {
+    await expect.poll(() => sent).toEqual(["Check positions"]);
+    await expect(draft).not.toBeEditable({ timeout: 1000 });
+  } finally {
+    release();
+  }
+  await expect(draft).toBeEditable();
+  await expect(draft).toHaveValue("");
+});
+
+test("keeps decided trades with their reply and exposes exact IDs on demand", async ({
+  page,
+}) => {
+  const messages = ["Resolve this", "Proposed", "Next", "Done"].map(
+    (content, seq) => ({
+      content,
+      seq,
+      id: String(seq),
+      role: seq % 2 ? "assistant" : "user",
+      attachments: [],
+      tools: [],
+      status: "complete",
+      error: null,
+      createdAt: new Date(Date.UTC(2026, 0, 1, 0, seq)).toISOString(),
+    }),
+  );
+  const createdAt = "2026-01-01T00:01:05Z";
+  const executionKey = "txn:example:123456";
+  const run = {
+    id: "run",
+    status: "accepted",
+    createdAt,
+    profileSnapshot: {
+      id: "local",
+      name: "Local",
+      mode: "local",
+      provider: "openai",
+      modelId: "example",
+      revision: 1,
+    },
+    evidence: {
+      buildId: "build",
+      ledgerId: "ledger",
+      contentHash: "hash",
+      watermark: 0,
+      issueKeys: [],
+      rows: [{ executionKey, symbol: "XYZ", date: "2026-01-01" }],
+      rejected: [],
+    },
+    proposals: [
+      {
+        id: "decision",
+        accepted: true,
+        submittedAt: createdAt,
+        proposal: {
+          kind: "lifecycle_membership",
+          payload: {
+            assignments: [
+              {
+                allocation: { executionKey },
+                quantity: "2",
+                lifecycleId: "lc-example",
+              },
+            ],
+          },
+        },
+      },
+    ],
+    acceptedDecisionIds: ["decision"],
+    usage: null,
+    cost: null,
+    costSource: null,
+    error: null,
+    sessionId: null,
+    finishedAt: createdAt,
+  };
+  await page.route("**/api/chat/threads/sample", (route) =>
+    route.fulfill({ json: { thread, messages, runs: [run] } }),
+  );
+  await page.goto("/chat/sample");
+  const first = page.getByTestId("message-assistant").first();
+  await expect(first.getByText(/XYZ.*Qty 2/)).toBeVisible();
+  await expect(first.getByText(/txn:example/)).toBeHidden();
+  await first.getByText("View decision details").click();
+  await expect(first.getByText(/txn:example/)).toBeVisible();
+  await expect(page.getByTestId("proposal-list")).toHaveCount(1);
+  for (const message of messages) message.createdAt = thread.createdAt;
+  await page.reload();
+  await expect(page.getByTestId("proposal-list")).toHaveCount(1);
+  await expect(page.locator(".chat-assistant .proposal-list")).toHaveCount(0);
+});
+
+test("shows a profile badge only for the exact pinned provider and model", async ({
+  page,
+}) => {
+  const profile = {
+    id: "profile",
+    name: "Current model",
+    mode: "local",
+    provider: "openai",
+    protocol: "openai-completions",
+    modelId: "model",
+    endpoint: "http://localhost",
+    enabled: true,
+    revision: 1,
+    pricing: null,
+    maxTokens: 4096,
+    contextWindow: 8192,
+    timeoutSeconds: 60,
+    supportsTools: true,
+    thinkingLevels: ["off"],
+    credentialRef: null,
+    credential: { ref: null, kind: "none", label: "None", configured: false },
+    compatibility: {
+      status: "unchecked",
+      reason: null,
+      profileRevision: null,
+      checkedAt: null,
+      endpoint: null,
+      modelId: null,
+      durationMs: null,
+    },
+  };
+  await page.route("**/api/models", (route) =>
+    route.fulfill({
+      json: { profiles: [profile], defaultProfileId: profile.id },
+    }),
+  );
+  let modelRef = "openrouter/model";
+  await page.route("**/api/chat/threads/sample", (route) =>
+    route.fulfill({
+      json: {
+        thread: { ...thread, profileId: profile.id, modelRef },
+        messages: [],
+        runs: [],
+      },
+    }),
+  );
+  await page.goto("/chat/sample");
+  await expect(page.locator(".profile-mode")).toHaveText("Local");
+  for (modelRef of ["openrouter/org/model", "other/model"]) {
+    await page.reload();
+    await expect(page.locator(".model-name")).toHaveText(
+      modelRef.slice(modelRef.indexOf("/") + 1),
+    );
+    await expect(page.locator(".profile-mode")).toHaveCount(0);
+  }
 });

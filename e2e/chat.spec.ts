@@ -261,6 +261,7 @@ test("renames and deletes a conversation from its header", async ({ page, reques
   await expect(page.getByTestId("message-assistant").last()).toContainText("Ready.");
   const threadUrl = page.url();
   await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByLabel("Conversation actions").click();
   await page.getByRole("button", { name: "Rename conversation", exact: true }).click();
   await page.getByRole("textbox", { name: "Conversation title" }).fill("My renamed conversation");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -270,6 +271,7 @@ test("renames and deletes a conversation from its header", async ({ page, reques
   await expect(page.getByTestId("thread-list")).toContainText("My renamed conversation");
   await page.reload();
   await expect(page.getByRole("heading", { name: "My renamed conversation" })).toBeVisible();
+  await page.getByLabel("Conversation actions").click();
   await page.getByRole("button", { name: "Delete conversation", exact: true }).click();
   await page.getByRole("button", { name: "Keep conversation", exact: true }).click();
   await expect(page).toHaveURL(threadUrl);
