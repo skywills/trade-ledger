@@ -257,6 +257,43 @@ function projectWithStockAssignments(
     projection.allocations,
     (a) => a.strategyId,
   );
+  // Older builds gave an unmatched close its own lifecycle. Once grouping
+  // can split the exit across orders, keep that identity only for orders
+  // whose entire opening inventory was explicitly assigned to that close.
+  const membershipTargets = new Map<string, string>();
+  for (const d of decisions) {
+    if (d.kind !== "lifecycle_membership") continue;
+    const parsed = LifecycleMembershipPayloadSchema.safeParse(d.payload);
+    if (!parsed.success) continue;
+    for (const a of parsed.data.assignments) {
+      const source = resolveSource(a.allocation);
+      if (
+        source &&
+        source.role === "open" &&
+        new Decimal(a.quantity).eq(source.quantity)
+      )
+        membershipTargets.set(refKey(source), a.lifecycleId);
+    }
+  }
+  const retainedExit = (rows: Allocation[]) => {
+    if (!membershipTargets.size || rows.length < 2) return;
+    const close = rows.find((a) => a.role === "close");
+    const exit = close && exec.get(close.executionKey);
+    if (!exit || !close) return;
+    const owner = retained.get(JSON.stringify([exit.account, exit.key]));
+    if (
+      owner &&
+      rows.every(
+        (a) =>
+          a === close ||
+          (a.role === "open" &&
+            membershipTargets.get(refKey(a)) === owner.id &&
+            exec.get(a.executionKey)?.instrument.key === exit.instrument.key),
+      ) &&
+      new Decimal(sum(rows.map((a) => a.quantity))).isZero()
+    )
+      return exit;
+  };
   const lifecycleIds = new Set<string>();
   for (const s of projection.strategies) {
     const rows = allocationsByStrategy.get(s.id) ?? [];
@@ -276,7 +313,7 @@ function projectWithStockAssignments(
         a.executionKey.localeCompare(b.executionKey)
       );
     })[0];
-    const e = opening && exec.get(opening.executionKey);
+    const e = retainedExit(rows) ?? (opening && exec.get(opening.executionKey));
     if (!e) continue;
     const id =
       retained.get(JSON.stringify([e.account, e.key]))?.id ??

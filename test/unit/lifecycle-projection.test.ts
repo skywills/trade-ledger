@@ -5,6 +5,7 @@ import {
   projectLifecycles,
   validateMembership,
 } from "../../src/server/lifecycles/project.js";
+import { groupStrategies } from "../../src/server/strategies/grouping.js";
 import {
   assigned,
   call,
@@ -955,4 +956,165 @@ it("requires enough shares for every simultaneous fill in a covered source parti
     coveredShares: "200",
     uncoveredShares: "0",
   });
+});
+
+describe("opening assignments to an orphan close", () => {
+  function replay(
+    instrument: typeof stock,
+    qty: string,
+    blocked = false,
+    closeDay = 4,
+  ) {
+    const isOption = instrument.assetClass === "OPT";
+    const f = fixture([
+      ["first", execution("a", instrument, "1", "-10", 1, "open")],
+      ["second", execution("b", instrument, "2", "-20", 2, "open")],
+      [
+        "missing",
+        execution(
+          "c",
+          instrument,
+          qty,
+          "35",
+          closeDay,
+          "close",
+          isOption ? "expiry" : "trade",
+        ),
+      ],
+    ]);
+    for (const strategy of f.projection.strategies) {
+      if (strategy.id === "missing") {
+        strategy.type = "unresolved";
+        strategy.status = "unresolved";
+        strategy.complete = false;
+        strategy.description = "Unresolved";
+        strategy.reasons = blocked ? ["UNSUPPORTED_INVENTORY"] : [];
+      } else {
+        strategy.type = isOption ? "call_spread" : "stock";
+        strategy.description = "Example trade";
+      }
+    }
+    const assignments = f.projection.allocations
+      .filter((a) => a.role === "open")
+      .map((a) => ({
+        lifecycleId: "A:c",
+        allocation: {
+          strategyId: a.strategyId,
+          executionKey: a.executionKey,
+          role: a.role,
+        },
+        quantity: a.quantity,
+      }));
+    const decision = {
+      id: "d",
+      sequence: 1,
+      kind: "lifecycle_membership",
+      sources: [],
+      strategyIds: [],
+      supersedesId: null,
+      payload: { assignments },
+    };
+    return accountLifecycles(
+      f.ledger,
+      f.projection,
+      projectLifecycles(f.ledger, f.projection, [decision], ids),
+    );
+  }
+  for (const instrument of [stock, call]) {
+    it(
+      "closes fully covered " +
+        instrument.assetClass +
+        " while retaining the decision target",
+      () => {
+        const result = replay(instrument, "-3");
+        const type = instrument.assetClass === "OPT" ? "long_call" : "stock";
+        expect(result.lifecycles).toMatchObject([
+          {
+            id: "A:c",
+            status: "closed",
+            complete: true,
+            stage: "closed",
+            type,
+            originStrategyType: type,
+            description: expect.stringContaining(
+              type === "stock" ? "XYZ Stock" : "105 Long Call",
+            ),
+            positions: [],
+            closeDate: "2026-10-04",
+            brokerPnl: "0",
+            reconstructedPnl: "5",
+          },
+        ]);
+      },
+    );
+  }
+  it("does not hide missing exposure, late openings or other blockers", () => {
+    for (const result of [
+      replay(stock, "-4"),
+      replay(stock, "-3", true),
+      replay(stock, "-3", false, 1),
+    ]) {
+      expect(result.lifecycles[0]).toMatchObject({
+        status: "unresolved",
+        complete: false,
+        brokerPnl: null,
+      });
+    }
+  });
+});
+
+it("retains an accepted close-based lifecycle ID after grouping splits the close across opening strategies", () => {
+  const a = execution("a", stock, "1", "-10", 1, "open");
+  const b = execution("b", stock, "1", "-11", 1, "open");
+  a.brokerIds = b.brokerIds = { IBOrderID: "same" };
+  const f = fixture([
+    ["one", a],
+    ["one", b],
+    ["two", execution("other", stock, "2", "-20", 2, "open")],
+    ["missing", execution("sale", stock, "-4", "44", 4, "close")],
+  ]);
+  f.projection = groupStrategies(f.ledger, [], (_account, keys) =>
+    keys.includes("other") ? "two" : "one",
+  );
+  expect(
+    f.projection.allocations.filter((a) => a.role === "close"),
+  ).toHaveLength(2);
+  const assignments = f.projection.allocations
+    .filter((a) => a.role === "open")
+    .map((a) => ({
+      lifecycleId: "legacy",
+      quantity: a.quantity,
+      allocation: {
+        strategyId: a.strategyId,
+        executionKey: a.executionKey,
+        role: a.role,
+      },
+    }));
+  const decision = {
+    id: "fix",
+    sequence: 1,
+    kind: "lifecycle_membership",
+    sources: [],
+    strategyIds: [],
+    supersedesId: null,
+    payload: { assignments },
+  };
+  const p = projectLifecycles(
+    f.ledger,
+    f.projection,
+    [decision],
+    ids,
+    undefined,
+    [{ id: "legacy", account: "A", openingExecutionKey: "sale" }],
+  );
+  expect(p.lifecycles).toMatchObject([
+    {
+      id: "legacy",
+      originOpeningExecutionKey: "sale",
+      status: "closed",
+      complete: true,
+    },
+  ]);
+  expect(p.issues).toEqual([]);
+  expect(validateMembership(f.ledger, f.projection, p.members)).toEqual([]);
 });

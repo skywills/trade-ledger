@@ -121,12 +121,22 @@ export function fifoCloseAllocation(
   const quantity = new Decimal(closeQuantity);
   const lots = remainingLots(context, close, drafts, undefined, exposures);
   if (!lots?.length || quantity.isZero()) return undefined;
+  // Filling the entire remaining position consumes every lot. Simultaneous
+  // fills of the same order then need no FIFO tie-break. Keep partial exits,
+  // conflicting instruments and unknown chronology conservative.
+  const fullExit =
+    lots.length > 1 &&
+    lots.every((lot) => lot.opening.instrument.key === close.instrument.key) &&
+    lots
+      .reduce((total, lot) => total.plus(lot.capacity), new Decimal(0))
+      .eq(quantity.abs());
   for (const [i, a] of lots.entries()) {
     if (lots.length > 1 && compareExecutionTime(a.opening, close) !== -1)
       return undefined;
     for (const b of lots.slice(i + 1)) {
       const order = compareExecutionTime(a.opening, b.opening);
-      if (order === null || order === 0) return undefined;
+      if (order === null || (order === 0 && (!fullExit || a.draft !== b.draft)))
+        return undefined;
     }
   }
   lots.sort((a, b) => compareExecutionTime(a.opening, b.opening) ?? 0);
