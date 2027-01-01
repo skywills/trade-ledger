@@ -292,7 +292,12 @@ function ImportForm({ listPage }: { listPage: number }) {
           );
         }
       }
-      if (previewOnly) {
+      if (
+        previewOnly ||
+        (!previewReady &&
+          stagedName === null &&
+          entries.some((entry) => entry.backfill))
+      ) {
         setPreviewReady(true);
         return;
       }
@@ -308,6 +313,9 @@ function ImportForm({ listPage }: { listPage: number }) {
           `/api/imports/${encodeURIComponent(entry.id)}/commit`,
           CommitResponseSchema,
           "POST",
+          entry.backfill?.target
+            ? { positionTarget: entry.backfill.target }
+            : undefined,
         );
         confirmed++;
         if (commit.duplicate) duplicates++;
@@ -448,7 +456,12 @@ function ImportForm({ listPage }: { listPage: number }) {
               onClick={() => onConfirm()}
               disabled={busy || !canConfirm}
             >
-              Confirm import
+              {(previewReady || stagedName !== null) &&
+              previews.some((p) => p.backfill?.target)
+                ? previews.every((p) => p.backfill?.target)
+                  ? "Confirm positions only"
+                  : "Confirm imports and position backfills"
+                : "Confirm import"}
             </button>
           </>
         )}
@@ -591,6 +604,29 @@ function ImportForm({ listPage }: { listPage: number }) {
                   {preview.counts.quarantined} quarantined
                 </span>
               </p>
+              {preview.backfill &&
+                (preview.backfill.target ? (
+                  <section aria-label="Position backfill">
+                    <strong>
+                      Open Positions only · {preview.backfill.source} →{" "}
+                      {preview.backfill.target}
+                    </strong>
+                    <p>
+                      All {preview.backfill.matched} trade rows matched an
+                      existing export. Confirm the destination account to add{" "}
+                      {preview.backfill.positions} dated holdings. No trades,
+                      cash or lots will be added. The original CSV keeps its
+                      masked account ID.
+                    </p>
+                  </section>
+                ) : (
+                  <p role="alert">
+                    Masked account {preview.backfill.source} overlaps an
+                    existing account. A backfill requires a complete matching
+                    trade export with broker IDs and Open Positions for one
+                    account. Check the account and export period.
+                  </p>
+                ))}
               {preview.enrichment && (
                 <section aria-label="Execution impact">
                   <strong>Estimated change from this file</strong>

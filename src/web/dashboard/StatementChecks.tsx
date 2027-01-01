@@ -88,6 +88,12 @@ function Results({
               View import
             </Link>
           </p>
+          {s.sourceAccount && (
+            <p>
+              Positions imported from {s.sourceAccount} for {s.account}. The
+              original trade history is unchanged.
+            </p>
+          )}
           <Valuations statement={s} report={report} />
           {s.blocked ? (
             <p role="alert">

@@ -16,6 +16,7 @@ export type Source = {
   rowNumber: number;
   json: string;
   malformed: number;
+  positionTarget?: string | null;
 };
 export function readStatements<T>(
   store: Store,
@@ -59,6 +60,7 @@ export function readStatements<T>(
     const sources = store.db
       .prepare(
         `SELECT r.import_id AS importId,r.row_number AS rowNumber,r.raw_fields_json AS json,
+          CASE WHEN json_valid(i.capability_json) THEN json_extract(i.capability_json,'$.positionBackfill.target') END AS positionTarget,
           EXISTS(SELECT 1 FROM json_each(r.parse_errors_json) AS err WHERE json_extract(err.value,'$.code')='column_count_mismatch') AS malformed
           FROM import_rows r JOIN imports i ON i.id=r.import_id WHERE i.status='committed' AND r.section=? AND r.row_kind='summary' ORDER BY r.import_id,r.row_number`,
       )

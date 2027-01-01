@@ -155,6 +155,14 @@ export const ImportSummarySchema = z.object({
 });
 
 export const ImportPreviewSchema = z.object({
+  backfill: z
+    .object({
+      source: z.string(),
+      target: z.string().nullable(),
+      matched: z.number(),
+      positions: z.number(),
+    })
+    .optional(),
   enrichment: z
     .object({
       existing: z.number(),

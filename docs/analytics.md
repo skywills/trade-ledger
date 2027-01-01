@@ -63,6 +63,14 @@ The resolver matches by account and TradeID or an unambiguous IBExecID. For fill
 
 If past exports are unavailable, leave missing IDs unknown. Existing trade history still works. An optional position statement can supply supporting contract evidence for current holdings. It cannot reconstruct a past portfolio.
 
+### Backfill from a masked account
+
+When a new export masks the last digits of an existing account with Xs, use **Imports → Preview files**. Verify the masked source, the destination account and the number of holdings. **Confirm positions only** imports the dated Open Positions summaries. Even a direct upload pauses for this check. The CSV and its original row numbers remain available for audit.
+
+The destination must have the same length and visible prefix. One account must match by broker execution or trade ID, and the entire ordered trade section must match a retained export from that account. The comparison ignores only the account and external execution ID (`ExtExecID`) columns. Partial periods, multiple candidate accounts, missing broker evidence and invalid summaries block the backfill. The server checks again on commit.
+
+This mapping is specific to one file. It never changes ledger accounts, adds trades or cash, or supplies contract IDs to the ledger. Repeating the identical file adds nothing. To withdraw a backfill, exclude that import and rebuild. No daily uploads are needed.
+
 ## IBKR position reconciliation
 
 This optional check is useful if the journal and broker appear to disagree. Compare the same account and cutoff. For example, a journal showing two short contracts and a statement showing one might indicate a missing buyback. A buyback after the statement date would also explain that difference. Report dates matter even when two files are downloaded together.

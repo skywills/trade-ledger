@@ -148,3 +148,45 @@ test("previews historical Conid enrichment before committing the second file", a
     "Build complete",
   );
 });
+
+test("a masked replay requires confirmation and adds only the position summary", async ({
+  page,
+}) => {
+  const file = (account: string, summary: string) => ({
+    name: "annual.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      "ClientAccountID,AssetClass,Symbol,Conid,CurrencyPrimary,TradeDate,DateTime,Quantity,TradePrice,NetCash,IBExecID,TradeID,Notes/Codes\n" +
+        `${account},STK,ABC,123,USD,20260903,2026-09-03 10:00:00,1,10,-10,EXEC-A,TRADE-A,O${summary}\n`,
+    ),
+  });
+  await page.goto("/imports");
+  await page.getByLabel("CSV files").setInputFiles(file("U1234567", ""));
+  await page.getByRole("button", { name: "Confirm import" }).click();
+  await expect(page.getByTestId("import-result")).toContainText(
+    "Build complete",
+  );
+  const count = async () => (await (await page.request.get("/api/imports")).json()).total;
+  const originalCount = await count();
+  await page.reload();
+  await page
+    .getByLabel("CSV files")
+    .setInputFiles(
+      file(
+        "U123XXXX",
+        "\nClientAccountID,ReportDate,CurrencyPrimary,AssetClass,Symbol,Conid,Quantity,MarkPrice,PositionValue,FifoPnlUnrealized\nU123XXXX,20260903,USD,STK,ABC,123,1,12,12,2",
+      ),
+    );
+  await page.getByRole("button", { name: "Confirm import" }).click();
+  await expect(
+    page.getByRole("region", { name: "Position backfill" }),
+  ).toContainText("U123XXXX → U1234567");
+  expect(await count()).toBe(originalCount);
+  await page.getByRole("button", { name: "Confirm positions only" }).click();
+  await expect(page.getByTestId("import-result")).toContainText(
+    "Build complete",
+  );
+  await page.goto("/dashboard/open-positions?currency=USD");
+  await page.getByText("IBKR position reconciliation", { exact: true }).click();
+  await expect(page.getByText("1 matched · 0 to check")).toBeVisible();
+});

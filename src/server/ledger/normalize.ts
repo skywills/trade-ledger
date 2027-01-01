@@ -203,6 +203,7 @@ function readCommittedRows(db: Store["db"]): RowRecord[] {
        FROM import_rows r
        JOIN imports i ON i.id = r.import_id
        WHERE i.status = 'committed'
+       AND CASE WHEN json_valid(i.capability_json) THEN json_extract(i.capability_json,'$.positionBackfill.target') END IS NULL
        ORDER BY r.import_id, r.row_number`,
     )
     .all() as CommittedRowRecord[];

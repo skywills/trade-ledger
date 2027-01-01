@@ -30,6 +30,7 @@ export const PositionCheck = z.object({
     z.object({
       importId: z.string(),
       account: z.string(),
+      sourceAccount: z.string().optional(),
       date: z.string(),
       currency: z.string(),
       latest: z.string().nullable(),

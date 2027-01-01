@@ -144,8 +144,16 @@ export function positionCheck(store: Store, raw: unknown) {
     const latest = new Map<string, string>();
     for (const e of snapshot.ledger?.executions ?? [])
       if (e.date > (latest.get(e.account) ?? "")) latest.set(e.account, e.date);
-    for (const { importId, rowNumber, json, malformed } of sources) {
+    for (const {
+      importId,
+      rowNumber,
+      json,
+      malformed,
+      positionTarget,
+    } of sources) {
       const f = JSON.parse(json) as Record<string, string>;
+      const sourceAccount = f.ClientAccountID;
+      if (positionTarget) f.ClientAccountID = positionTarget;
       const parsed = parsePosition(f, !!malformed);
       if (!malformed && parsed.owner && account && parsed.owner !== account)
         continue;
@@ -177,6 +185,7 @@ export function positionCheck(store: Store, raw: unknown) {
         statement: {
           importId,
           account: owner,
+          ...(positionTarget && sourceAccount ? { sourceAccount } : {}),
           currency,
           date,
           latest: last,

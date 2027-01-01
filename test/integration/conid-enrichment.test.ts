@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { positionCheck } from "../../src/server/analytics/position-check.js";
 import { readReview, saveReview } from "../../src/server/analytics/reviews.js";
 import { readAnalyticsSnapshot } from "../../src/server/analytics/snapshot.js";
 import { ALGORITHM_VERSION, rebuild } from "../../src/server/builds/service.js";
@@ -357,4 +358,85 @@ it("keeps P&L supplied by a second legacy source after an enriched replay", asyn
   expect(resolveIdentities(candidates).transactions[0]?.merged.brokerPnl).toBe(
     "25",
   );
+});
+
+const history = (account: string) =>
+  ["a", "b"].map((id) => stockRow(id, { ClientAccountID: account }));
+const holding =
+  "ClientAccountID,ReportDate,CurrencyPrimary,AssetClass,Symbol,Conid,Quantity,PositionValue,MarkPrice,FifoPnlUnrealized\nU123XXXX,20260903,USD,STK,ABC,123,2,24,12,4";
+it("maps only dated positions from a proven masked replay with explicit consent", async () => {
+  const before = await load(history("U1234567"));
+  const p = await preview(history("U123XXXX"), holding);
+  expect(p.backfill).toMatchObject({
+    source: "U123XXXX",
+    target: "U1234567",
+    matched: 2,
+    positions: 1,
+  });
+  expect(p.counts.executions).toBe(0);
+  expect(readPreviewSummary(t.store, p.id).preview.backfill).toEqual(
+    p.backfill,
+  );
+  await expect(commitImport(t.store, p.id)).rejects.toMatchObject({
+    code: "POSITION_TARGET_REQUIRED",
+  });
+  await expect(
+    commitImport(t.store, p.id, { positionTarget: "U1230000" }),
+  ).rejects.toMatchObject({ code: "POSITION_TARGET_REQUIRED" });
+  const { importId } = await commitImport(t.store, p.id, {
+    positionTarget: "U1234567",
+  });
+  const after = await build();
+  expect(after.ledger.executions).toEqual(before.ledger.executions);
+  expect(after.ledger.cash).toEqual(before.ledger.cash);
+  expect(
+    t.store.db
+      .prepare(
+        "select row_kind,json_extract(raw_fields_json,'$.ClientAccountID') account from import_rows where import_id=?",
+      )
+      .all(importId),
+  ).toEqual([{ row_kind: "summary", account: "U123XXXX" }]);
+  expect(
+    positionCheck(t.store, {
+      expectedBuildId: after.buildId,
+      account: "U1234567",
+    }).statements,
+  ).toMatchObject([
+    {
+      sourceAccount: "U123XXXX",
+      net: "24",
+      unrealized: "4",
+      rows: [{ status: "Matched" }],
+    },
+  ]);
+  const repeat = await preview(history("U123XXXX"), holding);
+  expect(
+    (await commitImport(t.store, repeat.id, { positionTarget: "U1234567" }))
+      .duplicate,
+  ).toBe(true);
+});
+it("blocks partial or changed masked exports, missing positions and mismatched owners", async () => {
+  await load(history("U1234567"));
+  const rows = history("U123XXXX");
+  for (const p of [
+    await preview(rows.slice(0, 1), holding),
+    await preview(
+      rows.map((r) => ({ ...r, NetCash: "-99" })),
+      holding,
+    ),
+    await preview(rows),
+    await preview(rows, holding.replace("U123XXXX", "U000XXXX")),
+  ]) {
+    expect(p.committable).toBe(false);
+    expect(p.backfill?.target).toBeNull();
+  }
+});
+it("revalidates a masked match if a second possible account appears", async () => {
+  await load(history("U1234567"));
+  const p = await preview(history("U123XXXX"), holding);
+  await load(history("U1239999"));
+  await expect(
+    commitImport(t.store, p.id, { positionTarget: "U1234567" }),
+  ).rejects.toMatchObject({ code: "IMPORT_PREVIEW_STALE" });
+  expect((await preview(history("U123XXXX"), holding)).committable).toBe(false);
 });
