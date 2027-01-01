@@ -4,7 +4,6 @@ import type {
   CategoryTotal,
   CurrencyIncome,
   IncomeCoverage,
-  IncomeQuery,
   IncomeResponse,
   IncomeUnderlying,
 } from "../../shared/income.js";
@@ -18,7 +17,7 @@ import {
 } from "../components.js";
 import { headlineKeys } from "./BreakdownTable.js";
 import { AnalyticsChart } from "./Charts.js";
-import { useIncome } from "./income-api.js";
+import type { useIncome } from "./income-api.js";
 import "./income.css";
 
 const LABELS: Readonly<Record<CashCategory, string>> = {
@@ -362,12 +361,8 @@ export function IncomeView({ data }: { data: IncomeResponse }) {
   );
 }
 
-/**
- * Income tab body. `query` takes the dashboard's account, currency and date
- * filters; currencies are never added together.
- */
-export function Income({ query }: { query: IncomeQuery }) {
-  const remote = useIncome(query);
+/** Share one response with the dashboard's account and currency controls. */
+export function Income({ remote }: { remote: ReturnType<typeof useIncome> }) {
   if (remote.status === "loading") return <Loading label="Loading income…" />;
   if (!remote.data)
     return (

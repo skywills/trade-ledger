@@ -27,7 +27,9 @@ Open **Dashboard** for six views.
 
 - **Overview** (`/dashboard`): realized P&L, win rate, closed/current-open counts, cumulative/monthly trends, strategy and underlying attribution, and recent trades.
 - **Open Positions** (`/dashboard/open-positions`) lists current holdings and their supporting records.
-- **Analysis** (`/dashboard/analysis`): performance and transaction sections, exact symbol/underlying/type/asset-class filters, outcome/group drill-downs, and paginated source-linked records.
+  - **Portfolio exposure** summarizes the existing risk board by underlying and expiration week. Simulate put assignments, check call coverage, inspect qualifying spread losses and set optional warnings for concentration or assignment cash. See [scope and assumptions](docs/analytics.md#portfolio-exposure).
+- **Analysis** (`/dashboard/analysis`) shows performance, comparisons and transactions. Use **Compare** to rank strategies or underlyings, compare two groups or benchmark one against all closes, then open the supporting trades. See [comparison metrics](docs/analytics.md#compare-performance).
+  - **Option premiums** shows short option sales, buybacks, a daily calendar, retention by strategy, monthly and yearly results, and opening credits on remaining short contracts. See [premium reporting](docs/analytics.md#option-premiums).
 - **Insights** (`/dashboard/insights`) shows expectancy, realized reward/risk, holding periods, a closing calendar, option cash flow, assignments, Wheel campaigns and saved review trends. See [metric definitions](docs/analytics.md#insights).
 - **Income** (`/dashboard/income`): dividends, payments in lieu, withholding tax, interest, fees, and deposits and withdrawals from Statement of Funds rows. See [income](docs/analytics.md#income).
 - **Reports** (`/dashboard/reports`): period reviews, data-quality notes, saved reviews and draft notes, and browser Print / Save as PDF.
@@ -38,12 +40,33 @@ Filters are preserved in the URL. CSV exports cover the full selected scope rath
 
 ## Trade review tools
 
-- **Spread suggestions** (Review): single-leg option trades entered as separate orders that form a same-expiry spread can be combined into one trade or dismissed. Nothing changes without your approval. Calendars and diagonals are not suggested.
-- **Open Positions** adds an expiry and risk board: days to expiry, opening cash and per-contract risk figures. No live prices, margin or valuation.
-- **Trade tags**: one setup, mistake categories and free tags per strategy, with journal and analytics filters and breakdowns. Analytics include label changes after a rebuild. When trades are combined, the surviving trade shows the labels of all of them and lists the others' notes and stop prices read-only.
-- **Option seller metrics** (Insights): results for closed single-leg short puts and calls. Spreads and other multi-contract strategies are counted as excluded.
-- **Roll chains**: same-order rolls and manual roll links, shown on strategy and lifecycle pages and summarised in Insights. Roll links inside a combined trade are no longer shown.
+- **Spread suggestions** (Review): single-leg option trades entered as separate orders can be combined into one trade or dismissed. Filter by account, currency, underlying, strategy, opening date or expiry. Check individual cards across pages or choose **Select matching**. The selected count includes checks outside the current filters. **Clear selection** removes all checks. Before confirming a batch, expand **Review included legs and accounts** and check any notes and stop prices. A change to the build or a later decision can interrupt the batch. Check the receipt and revision history before retrying. Same-expiry matches take priority. Remaining legs may form a [calendar or diagonal](docs/analytics.md#calendars-and-diagonals). Review both expiry dates before combining. Synchronized orders may also qualify as ratios, butterflies and condors. Confirm each combination before it changes grouping.
+- **Grouping preview** runs a projection rebuild on a temporary local database before you confirm one or more spreads. Compare strategy counts, broker and reconstructed P&L, missing amounts, seller coverage and changes by closing month for each affected account and currency. If imports or grouping changes are pending, rebuild in Maintenance before previewing. Notes and stop prices can be edited without a rebuild. Each merge and its carried note are saved together. The preview needs temporary disk space for a copy of the journal database.
+- **Dismissed spreads** (Review) lists active dismissals. **Undo dismissal** retains the original decision in history, withdraws it and rebuilds. The detector suggests the legs again only if they still qualify. This action cannot undo a completed merge.
+- **Open Positions** adds an expiry and risk board: days to expiry, opening cash and per-contract risk figures. On boards with more than ten contracts, the nearest two current or upcoming expiry weeks start expanded. If there are none, the last group starts expanded. Select a group heading to toggle it. **Show more contracts** reveals ten more rows at a time. Group totals cover the full week. Holdings defaults to ten rows per page. No live prices, margin or valuation.
+- **Trade tags**: one setup, mistake categories and free tags per strategy, with journal and analytics filters and breakdowns. Analytics include label changes after a rebuild. When trades are combined, the surviving trade shows the labels of all of them. By default one stop survives and additional stops are recorded in the combined note. Choose **Keep separate notes and stop prices per leg** during spread confirmation to edit each leg from the combined strategy. These stops are journal entries only.
+- **Option seller metrics** (Insights): single-leg results, closed credit verticals and covered calls with linked shares. Expand a trade count for links to the underlying trades. Performance summary CSV includes seller results. See [definitions and coverage](docs/analytics.md#seller-returns-and-coverage).
+- **Roll chains**: same-order rolls and manual roll links, shown on strategy and lifecycle pages and summarised in Insights. Combined trades show the original roll steps with links to the surviving trade.
 - **Import digest**: after an import, what changed, new review issues, possible spreads and upcoming expiries. No AI model is used.
+
+## Updating historical contract IDs
+
+Keep importing Trades on your usual schedule. Adding **Conid** to Trades helps identify contracts on future fills. To fill missing IDs on old executions, preview a re-export of the original period with only Conid added. Inspect the estimated new executions, missing IDs filled and conflicts before confirming. A new reporting period alone cannot identify every closed historical contract. Keep the original imports. No database reset or daily position snapshot is required.
+
+See [historical enrichment and overlapping exports](docs/analytics.md#historical-enrichment-and-overlapping-exports) for exports without trade IDs and checks on changed records. Run a full rebuild in Maintenance after upgrading to use the new normalization rules.
+
+## Comparing positions and results
+
+- In **Dashboard → Open Positions**, expand [IBKR position reconciliation](docs/analytics.md#ibkr-position-reconciliation) to compare current journal quantities with an imported Flex Open Positions summary. Inspect differences by account, report date and currency without changing holdings. [Historical position values](docs/analytics.md#historical-position-values) show signed value, gross exposure and unrealized P&L from optional statement marks.
+- In **Dashboard → Insights**, expand [Performance attribution](docs/analytics.md#performance-attribution) to see which underlyings, strategies, setups, entry and holding periods, assignments, rolls and closing months contributed to P&L. Select a close count to inspect the trades. [Execution quality](docs/analytics.md#execution-quality-and-holding-efficiency) covers trading costs, seller exits, holding efficiency and recurring mistakes.
+
+## Weekly workflow and account statements
+
+Under **Dashboard → Reports**, open [Weekly exception review](docs/analytics.md#weekly-exception-review) to compare outstanding issues, check entries against a playbook and save a dated snapshot. Expand **Saved reviews → Frozen weekly review** to inspect the original results.
+
+[Account statements](docs/analytics.md#account-statements) shows net asset value (NAV) history from imported Change in NAV rows. The trade and cash sections alone cannot supply these figures.
+
+After upgrading, rebuild the journal in **Maintenance** to apply the new calendar and diagonal classification to existing trades. A projection rebuild is sufficient if the ledger is current. No database migration is required for these features.
 
 ## Reviewing changes
 

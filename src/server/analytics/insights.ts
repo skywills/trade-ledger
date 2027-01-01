@@ -6,7 +6,7 @@ import { optionAnalytics } from "./options.js";
 import { closedStats, divide, Money, sum } from "./performance.js";
 import { type AnalyticsScope, inPeriod } from "./scope.js";
 
-const bands = [
+export const bands = [
   { end: 0, label: "Same day" },
   { end: 7, label: "1–7 days" },
   { end: 30, label: "8–30 days" },
@@ -77,7 +77,9 @@ function reviewTrends(
     "mistake",
   ] as const;
   for (const json of store.db
-    .prepare("SELECT review_json FROM report_reviews ORDER BY rowid")
+    .prepare(
+      "SELECT json_remove(review_json,'$.weekly') FROM report_reviews ORDER BY rowid",
+    )
     .pluck()
     .iterate()) {
     const { review, savedAt } = SavedReview.parse(JSON.parse(String(json)));

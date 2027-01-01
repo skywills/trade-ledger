@@ -216,11 +216,21 @@ describe("spread suggestion detector", () => {
     ]);
   });
 
-  it("skips unequal quantities and mixed expiries", () => {
-    expect(detect([shortPut, { ...longPut, quantity: "2" }])).toEqual([]);
-    expect(detect([shortPut, { ...longPut, expiry: "2026-05-15" }])).toEqual(
-      [],
-    );
+  it("pairs calendar and diagonal legs only after same-expiry suggestions", () => {
+    expect(
+      detect([shortPut, { ...longPut, quantity: "2", time: "10:00:01" }]),
+    ).toEqual([]);
+    const later = { ...longPut, expiry: "2026-05-15" };
+    expect(detect([shortPut, later])).toMatchObject([
+      { shape: "long_put_diagonal", expiry: "2026-04-17 / 2026-05-15" },
+    ]);
+    expect(
+      detect([{ ...later, strike: shortPut.strike }, shortPut]),
+    ).toMatchObject([{ shape: "long_put_calendar" }]);
+    expect(detect([shortPut, { ...later, putCall: "C" }])).toEqual([]);
+    expect(
+      detect([shortPut, { ...later, id: "later" }, longPut]),
+    ).toMatchObject([{ shape: "bull_put_spread" }]);
   });
 
   it("gives a contested leg to the closest opening and never reuses a strategy", () => {
@@ -235,17 +245,30 @@ describe("spread suggestion detector", () => {
   it("prefers the narrower spread when open times tie", () => {
     const suggestions = detect([
       shortPut,
-      { ...longPut, id: "lp-wide", strike: "80" },
-      { ...longPut, id: "lp-tight", strike: "95" },
+      { ...longPut, id: "lp-wide", time: "10:00:01", strike: "80" },
+      { ...longPut, id: "lp-tight", time: "10:00:01", strike: "95" },
     ]);
     expect(suggestions.map((s) => s.strategyIds)).toEqual([["lp-tight", "sp"]]);
+  });
+
+  it("orders equally timed, equally wide candidates by contract evidence across registries", () => {
+    const choices = Array.from(
+      { length: 10 },
+      (_, i) =>
+        detect([
+          shortPut,
+          { ...longPut, id: `a${i}`, strike: "95" },
+          { ...longPut, id: `b${i}`, strike: "105" },
+        ])[0]?.shape,
+    );
+    expect(new Set(choices).size).toBe(1);
   });
 
   it("offers the next best pairing once a suggestion is dismissed", () => {
     const specs = [
       shortPut,
-      { ...longPut, id: "lp-wide", strike: "80" },
-      { ...longPut, id: "lp-tight", strike: "95" },
+      { ...longPut, id: "lp-wide", time: "10:00:01", strike: "80" },
+      { ...longPut, id: "lp-tight", time: "10:00:01", strike: "95" },
     ];
     const dismissed = spreadSuggestionKey(["sp", "lp-tight"]);
     expect(detect(specs, [dismissed]).map((s) => s.strategyIds)).toEqual([
@@ -391,4 +414,62 @@ describe("spread suggestion issues", () => {
       spreadSuggestionIssues(ledger, projection, [rejection("unrelated")]),
     ).toHaveLength(1);
   });
+});
+it("proposes the synchronized VIX reopening as one three-strike candidate", () => {
+  const specs = ["14.5", "20", "23"].map((strike, i) => ({
+    ...shortPut,
+    id: strike,
+    putCall: "C" as const,
+    underlying: "VIX",
+    strike,
+    date: "2024-12-05",
+    expiry: "2025-03-18",
+    time: "10:47:55",
+    quantity: i ? "1" : "-1",
+  }));
+  const prior = specs[1];
+  if (!prior) throw Error("missing leg");
+  expect(
+    detect([...specs, { ...prior, id: "prior", time: "10:37:36" }]),
+  ).toMatchObject([
+    {
+      shape: "split_strike_call_backspread",
+      strategyIds: ["14.5", "20", "23"],
+    },
+  ]);
+});
+it("recognizes synchronized ratios, butterflies and four strikes", () => {
+  const middle = { ...shortPut, quantity: "-2" };
+  const high = { ...longPut, id: "high", strike: "105" };
+  expect(detect([middle, longPut])[0]?.shape).toBe("put_ratio_spread");
+  expect(detect([middle, longPut, high])[0]?.shape).toBe("put_butterfly");
+  expect(detect([middle, longPut, { ...high, strike: "110" }])[0]?.shape).toBe(
+    "broken_wing_put_butterfly",
+  );
+  expect(
+    detect([
+      shortPut,
+      longPut,
+      { ...shortPut, id: "inner", strike: "102" },
+      high,
+    ])[0]?.shape,
+  ).toBe("put_condor");
+});
+it("requires a common clock across all three unzoned fills", () => {
+  const f = fixture([
+    { ...shortPut, id: "a", quantity: "-2" },
+    { ...longPut, id: "b" },
+    { ...longPut, id: "c", strike: "105" },
+  ]);
+  f.executions.forEach((e, i) => {
+    e.timezone = null;
+    e.sources = (i === 0 ? ["A", "B"] : i === 1 ? ["A"] : ["B"]).map(
+      (importId) => ({ importId, rowNumber: i + 1 }),
+    );
+  });
+  expect(
+    detectSpreadSuggestions({ ...f, dismissedKeys: new Set() }).some(
+      (s) => s.legs.length === 3,
+    ),
+  ).toBe(false);
 });

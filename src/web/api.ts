@@ -155,6 +155,25 @@ export const ImportSummarySchema = z.object({
 });
 
 export const ImportPreviewSchema = z.object({
+  backfill: z
+    .object({
+      source: z.string(),
+      target: z.string().nullable(),
+      matched: z.number(),
+      positions: z.number(),
+    })
+    .optional(),
+  enrichment: z
+    .object({
+      existing: z.number(),
+      added: z.number(),
+      enriched: z.number(),
+      unchanged: z.number(),
+      conflicts: z.number(),
+      weak: z.number(),
+      unsafe: z.number().optional(),
+    })
+    .optional(),
   id: z.string(),
   hash: z.string(),
   capabilities: z.array(z.string()),
@@ -213,6 +232,14 @@ export const StrategyDetailSchema = z.object({
   links: z.array(StrategyLinkSchema),
   metadata: StrategyMetadataSchema,
   mergedEntries: z.array(MergedEntrySchema).optional(),
+  legRecords: z
+    .array(
+      StrategyMetadataSchema.extend({
+        strategyId: z.string(),
+        label: z.string(),
+      }),
+    )
+    .optional(),
   buildId: z.string().nullable(),
   stale: z.boolean(),
 });

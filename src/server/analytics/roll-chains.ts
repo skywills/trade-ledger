@@ -351,12 +351,13 @@ function toChain(
 
 /**
  * Every roll chain in the active projection, earliest first. Same-order rolls
- * and manual lifecycle roll corrections both arrive as `roll` links. Rolls
- * hidden inside a `group_merge`d strategy have no link and are not reported.
+ * and manual lifecycle roll corrections both arrive as `roll` links. Merged trades retain
+ * distinct origin steps and link to their current owner.
  */
 export function buildRollChains(snapshot: AnalyticsSnapshot): RollChain[] {
-  const index = indexSnapshot(snapshot);
-  const edges = (snapshot.projection?.links ?? [])
+  const projection = snapshot.rollOrigins?.projection ?? snapshot.projection;
+  const index = indexSnapshot({ ...snapshot, projection });
+  const edges = (projection?.links ?? [])
     .filter(
       (link) =>
         link.type === "roll" &&
@@ -367,9 +368,14 @@ export function buildRollChains(snapshot: AnalyticsSnapshot): RollChain[] {
   const rank = (id: string) => index.strategies.get(id)?.openingDate ?? "9999";
   const compare = (a: string, b: string) =>
     rank(a).localeCompare(rank(b)) || (a < b ? -1 : a > b ? 1 : 0);
-  return orderRollGraph(edges, compare).map((component) =>
-    toChain(index, component),
-  );
+  return orderRollGraph(edges, compare).map((component) => {
+    const chain = toChain(index, component);
+    for (const step of chain.steps) {
+      const owner = snapshot.rollOrigins?.owners.get(step.strategyId);
+      if (owner) step.ownerId = owner;
+    }
+    return chain;
+  });
 }
 
 export function chainForStrategy(
@@ -378,7 +384,9 @@ export function chainForStrategy(
 ): RollChain | null {
   return (
     chains.find((chain) =>
-      chain.steps.some((step) => step.strategyId === strategyId),
+      chain.steps.some(
+        (step) => step.strategyId === strategyId || step.ownerId === strategyId,
+      ),
     ) ?? null
   );
 }
@@ -393,8 +401,30 @@ export function chainsForLifecycle(
     (l) => l.id === lifecycleId,
   );
   if (!lifecycle) return null;
+  if (snapshot.rollOrigins) {
+    // Presentation merges can give multiple independent lifecycles the same
+    // owner. Recover original components from the allocations in this cycle.
+    const { owners, projection } = snapshot.rollOrigins;
+    const key = (
+      a: { strategyId: string; executionKey: string; role: string },
+      owner = a.strategyId,
+    ) => JSON.stringify([owner, a.executionKey, a.role]);
+    const refs = new Set(
+      snapshot.projection?.lifecycles?.members
+        .filter((m) => m.lifecycleId === lifecycleId)
+        .map((m) => key(m.allocation)),
+    );
+    const original = new Set(
+      projection.allocations
+        .filter((a) => refs.has(key(a, owners.get(a.strategyId))))
+        .map((a) => a.strategyId),
+    );
+    return chains.filter((chain) =>
+      chain.steps.some((step) => original.has(step.strategyId)),
+    );
+  }
   const components = new Set(lifecycle.componentIds);
   return chains.filter((chain) =>
-    chain.steps.some((step) => components.has(step.strategyId)),
+    chain.steps.some((step) => components.has(step.ownerId ?? step.strategyId)),
   );
 }

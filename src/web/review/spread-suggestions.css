@@ -55,3 +55,29 @@
 .spread-suggestion p {
   margin: 0;
 }
+
+.spread-filters {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+}
+.spread-filters label {
+  display: grid;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+.spread-filters select {
+  min-width: 0;
+}
+.spread-suggestion:has(input:checked) {
+  border-color: currentColor;
+}
+.spread-suggestion[data-confirming="true"] {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.spread-suggestion-actions > section {
+  width: 100%;
+  min-width: 0;
+}

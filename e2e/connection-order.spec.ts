@@ -29,6 +29,14 @@ test("later connections link to their earlier review and unlock after it is reso
   const owner = (key: string) => data.lifecycles.members.find((m: { allocation: { executionKey: string } }) => m.allocation.executionKey === key).lifecycleId;
   const earlyOwner = owner(earlyExecution.key);
   const lateOwner = owner(lateExecution.key);
+  await page.goto("/dashboard/reports?preset=all&currency=USD");
+  await page.getByText("Weekly exception review", {exact:true}).click();
+  await page.getByRole("button", {name:"Preview week"}).click();
+  const target=page.getByRole("link",{name:/XYZ CALL 3/});
+  await expect(target).toHaveAttribute("href",/review\?connection=/);
+  await target.click();
+  await expect(page.locator(".connection-selection-list li")).toHaveCount(1);
+  await expect(page.locator(".connection-selection-list")).toContainText("2024-06-04");
   await page.goto(`/lifecycles/${lateOwner}`);
   await page.getByRole("button", { name: "Review connection", exact: true }).click();
   const dialog = page.getByRole("dialog");

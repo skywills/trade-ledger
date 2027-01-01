@@ -8,6 +8,15 @@ const contract = { ...group, right: z.enum(["P", "C"]).nullable() };
 const pct = amount.nullable();
 /** One row of a seller breakdown. Percentages are null when nothing qualifies. */
 const sellerBucket = z.object({
+  members: z
+    .array(
+      z.object({
+        unitId: z.string(),
+        strategyId: z.string(),
+        label: z.string(),
+      }),
+    )
+    .optional(),
   key: z.string(),
   label: z.string(),
   trades: count,
@@ -38,7 +47,33 @@ export const SellerExclusionReasons = [
   "missing_multiplier",
   "no_opening_credit",
 ] as const;
+const cohort = z.object({
+  trades: count,
+  eligible: count,
+  credit: pct,
+  pnl: pct,
+  capital: pct,
+  returnPct: pct,
+  priced: count,
+  rows: z.array(
+    z.object({
+      unitId: z.string(),
+      strategyId: z.string(),
+      account: z.string(),
+      underlying: z.string(),
+      closed: z.string(),
+      kind: z.string(),
+      credit: amount,
+      pnl: pct,
+      capital: pct,
+    }),
+  ),
+});
+export type SellerCohort = z.infer<typeof cohort>;
 export const SellerSchema = z.object({
+  buildId: z.string().nullable().optional(),
+  verticals: cohort.optional(),
+  coveredCalls: cohort.optional(),
   total: sellerBucket,
   puts: sellerSide,
   calls: sellerSide,

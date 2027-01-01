@@ -152,6 +152,11 @@ export const GroupRowSchema = z.object({
   winRatePct: Amount,
 });
 export type GroupRow = z.infer<typeof GroupRowSchema>;
+const ComparisonRowSchema = PerformanceSummarySchema.omit({
+  open: true,
+  partiallyClosed: true,
+}).extend({ key: z.string(), label: z.string() });
+export type ComparisonRow = z.infer<typeof ComparisonRowSchema>;
 export const DailyPointSchema = z.object({
   date: z.string(),
   pnl: Amount,
@@ -286,8 +291,8 @@ export const AnalyticsResponseSchema = ProvenanceSchema.extend({
   transactions: TransactionSummarySchema,
   daily: z.array(DailyPointSchema),
   monthly: z.array(MonthlyRowSchema),
-  byStrategyType: z.array(GroupRowSchema),
-  byUnderlying: z.array(GroupRowSchema),
+  byStrategyType: z.array(ComparisonRowSchema),
+  byUnderlying: z.array(ComparisonRowSchema),
   /**
    * Closed trades by per-trade label. A trade with several labels is counted
    * in each group, so these rows overlap and do not sum to the total. Absent

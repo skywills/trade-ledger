@@ -60,7 +60,7 @@ interface OccContract {
  * "DELL  261016C00490000" (root, YYMMDD, C/P, strike x 1000). Used only when
  * the export has no Expiry/Strike/Put-Call columns of its own.
  */
-function parseOccSymbol(symbol: string): OccContract | null {
+export function parseOccSymbol(symbol: string): OccContract | null {
   const match = OCC_SYMBOL.exec(symbol.trim());
   if (match === null) return null;
   const [, yy = "", mm = "", dd = "", right = "", rawStrike = ""] = match;

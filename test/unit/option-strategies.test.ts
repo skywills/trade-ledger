@@ -198,7 +198,7 @@ describe("strategy descriptions", () => {
         leg("P", "90", "1"),
         leg("P", "100", "-1", { expiry: "2026-10-16" }),
       ],
-      want: "UNH Sep18'26 90 / Oct16'26 100 Custom",
+      want: "UNH Sep18'26 90 / Oct16'26 100 Short Put Diagonal",
     },
   ])("formats $want", ({ legs, want }) => {
     expect(presentation(legs).description).toBe(want);
@@ -217,4 +217,31 @@ describe("strategy descriptions", () => {
       ]).description,
     ).toBe("UNH Stock");
   });
+});
+
+it("recognizes both calendar directions and keeps contradictory mixed contracts custom", () => {
+  const near = leg("C", "100", "-1", { conid: "1" });
+  const far = leg("C", "100.00", "1", { conid: "2", expiry: "2026-10-16" });
+  expect(classifyLegs([near, far])).toBe("long_call_calendar");
+  expect(
+    classifyLegs([
+      { ...far, quantity: "-1" },
+      { ...near, quantity: "1" },
+    ]),
+  ).toBe("short_call_calendar");
+  for (const patch of [
+    { conid: "1" },
+    { multiplier: null },
+    { expiry: "2026-09-31" },
+    { underlying: "OTHER" },
+    { putCall: "P" as const },
+  ]) {
+    expect(
+      classifyLegs([
+        near,
+        { ...far, instrument: { ...far.instrument, ...patch } },
+      ]),
+    ).toBe("custom");
+  }
+  expect(classifyLegs([near, { ...far, quantity: "2" }])).toBe("custom");
 });

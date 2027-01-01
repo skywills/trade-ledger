@@ -8,8 +8,10 @@ import { formatMoney } from "../../shared/money.js";
 import { assetClassLabel, enumLabel } from "../labels.js";
 import { Link, navigate, useLocation } from "../navigation.js";
 import { AnalyticsChart } from "./Charts.js";
+import { Comparison } from "./Comparison.js";
 import { DetailTable } from "./DetailTable.js";
 import { KpiCards } from "./KpiCards.js";
+import { Premiums } from "./Premiums.js";
 import {
   changeDashboard,
   dashboardHref,
@@ -74,7 +76,7 @@ export function Analysis({
   onRefresh,
 }: {
   data: AnalyticsResponse;
-  section: "performance" | "transactions";
+  section: "performance" | "transactions" | "compare" | "premiums";
   onRefresh?: (() => void) | undefined;
 }) {
   const { search } = useLocation();
@@ -101,15 +103,27 @@ export function Analysis({
   return (
     <>
       <nav className="dashboard-subtabs" aria-label="Analysis sections">
-        {(["performance", "transactions"] as const).map((s) => (
-          <Link
-            key={s}
-            to={dashboardHref("analysis", { ...state, section: s, detail: {} })}
-            aria-current={section === s ? "page" : undefined}
-          >
-            {s === "performance" ? "Performance" : "Transactions"}
-          </Link>
-        ))}
+        {(["performance", "compare", "premiums", "transactions"] as const).map(
+          (s) => (
+            <Link
+              key={s}
+              to={dashboardHref("analysis", {
+                ...state,
+                section: s,
+                detail: {},
+              })}
+              aria-current={section === s ? "page" : undefined}
+            >
+              {s === "performance"
+                ? "Performance"
+                : s === "compare"
+                  ? "Compare"
+                  : s === "premiums"
+                    ? "Option premiums"
+                    : "Transactions"}
+            </Link>
+          ),
+        )}
       </nav>
       {state.detail.kind ? (
         <>
@@ -148,6 +162,10 @@ export function Analysis({
             </p>
           )}
         </>
+      ) : section === "premiums" ? (
+        <Premiums data={data} refresh={onRefresh} />
+      ) : section === "compare" ? (
+        <Comparison data={data} state={state} />
       ) : section === "performance" ? (
         <>
           <div className="dashboard-outcomes">

@@ -6,6 +6,7 @@ import { type Store, write } from "../storage/database.js";
 import { summarizePerformance } from "./performance.js";
 import { resolveScope } from "./scope.js";
 import { readAnalyticsSnapshot } from "./snapshot.js";
+import { weeklyPreview } from "./weekly.js";
 
 export type SavedReviewItem = z.infer<typeof SavedReview>;
 export type ReviewDraft = z.infer<typeof ReviewInput>;
@@ -52,9 +53,38 @@ export async function saveReview(
       .get(id);
     if (typeof prior === "string")
       return { created: false, item: SavedReview.parse(JSON.parse(prior)) };
+    const preview = review.weekly
+      ? weeklyPreview(
+          store,
+          {
+            buildId: review.buildId,
+            filters: review.filters,
+            rules: review.weekly.rules,
+          },
+          snapshot,
+        )
+      : undefined;
+    const weekly = preview?.report;
+    if (weekly && weekly.token !== review.weekly?.token)
+      throw new AppError(
+        "STALE_INPUT",
+        "The journal changed. Preview this week again.",
+        409,
+      );
+    // The preview token protects against concurrent changes. It is not
+    // review content: refreshing the same week must not create a revision.
+    const previous = preview?.previous;
+    if (
+      weekly &&
+      previous?.weekly &&
+      weeklyContent(review, weekly) ===
+        weeklyContent(previous.review, previous.weekly)
+    )
+      return { created: false, item: previous };
     const { closed, pnl, missing } = summarizePerformance(scope);
     const item = SavedReview.parse({
       id,
+      ...(weekly ? { weekly } : {}),
       savedAt: new Date().toISOString(),
       review,
       closed,
@@ -78,7 +108,7 @@ export function listReviewWindow(
 ): { items: SavedReviewItem[]; total: number } {
   const json = store.db
     .prepare(
-      "SELECT review_json FROM report_reviews ORDER BY rowid DESC LIMIT ? OFFSET ?",
+      "SELECT json_remove(review_json,'$.weekly') FROM report_reviews ORDER BY rowid DESC LIMIT ? OFFSET ?",
     )
     .pluck()
     .all(limit, offset) as string[];
@@ -109,4 +139,21 @@ export function readReview(store: Store, id: string): SavedReviewItem | null {
     .pluck()
     .get(id);
   return typeof json === "string" ? SavedReview.parse(JSON.parse(json)) : null;
+}
+
+function weeklyContent(
+  review: ReviewDraft,
+  report: NonNullable<SavedReviewItem["weekly"]>,
+) {
+  return JSON.stringify({
+    ...review,
+    weekly: report.rules,
+    cutoffs: report.cutoffs,
+    stale: report.stale,
+    entries: report.entries,
+    previousFailures: report.previousFailures,
+    active: report.items
+      .filter((i) => i.state !== "Resolved")
+      .map(({ state: _state, ...item }) => item),
+  });
 }

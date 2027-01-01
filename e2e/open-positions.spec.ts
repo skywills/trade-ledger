@@ -34,8 +34,7 @@ const BUILD_CHANGED = {
 
 /** Serves the analytics, holdings and board routes from one synthetic build. */
 async function stubRoutes(page: Page, source: FixtureSnapshot) {
-  const query = (url: string) =>
-    Object.fromEntries(new URL(url).searchParams);
+  const query = (url: string) => Object.fromEntries(new URL(url).searchParams);
   await page.route("**/api/analytics/export?*", (route) =>
     route.fulfill({
       contentType: "text/csv",
@@ -116,7 +115,12 @@ function boardFixture() {
       opened: "1",
       netCash: "-1250.5",
     },
-    { id: "shares", instrument: stockContract, opened: "100", netCash: "-5000" },
+    {
+      id: "shares",
+      instrument: stockContract,
+      opened: "100",
+      netCash: "-5000",
+    },
   ]);
   return { source, soon, expired, far };
 }
@@ -236,7 +240,7 @@ test("open positions include partial trades outside the period and paginate on t
   await expect(page).toHaveURL(/open-positions.*underlying=value%3AA/);
   await expect(table).toContainText("A open stock");
   await expect(page.getByText("Page 1 of 1")).toHaveCount(0);
-  await expect(page.getByRole("button", {name:"Next page"})).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Next page" })).toHaveCount(0);
   await page.setViewportSize({ width: 375, height: 812 });
   expect(
     await page.evaluate(
@@ -430,9 +434,9 @@ test("expiry and risk board stacks into cards on a phone and waits out a stale b
   });
   const firstCard = soonTable.locator("tbody tr").first();
   await expect(firstCard).toContainText("100 P");
-  expect(
-    await firstCard.evaluate((row) => getComputedStyle(row).display),
-  ).toBe("block");
+  expect(await firstCard.evaluate((row) => getComputedStyle(row).display)).toBe(
+    "block",
+  );
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -447,7 +451,9 @@ test("expiry and risk board stacks into cards on a phone and waits out a stale b
     "/dashboard/open-positions?unit=strategy&currency=USD&expectedBuildId=old",
   );
   await expect(
-    page.getByText("The expiry and risk board is waiting for refreshed analytics."),
+    page.getByText(
+      "The expiry and risk board is waiting for refreshed analytics.",
+    ),
   ).toBeVisible();
   await expect(board).toHaveCount(0);
   await page
@@ -455,4 +461,71 @@ test("expiry and risk board stacks into cards on a phone and waits out a stale b
     .click();
   await expect(board).toBeVisible();
   await expect(soonTable.locator("tbody tr")).toHaveCount(2);
+});
+
+test("long weeks and holdings start compact and older weeks can expand", async ({
+  page,
+}) => {
+  const source = boardSnapshot(
+    Array.from({ length: 14 }, (_, i) => ({
+      id: `put-${i}`,
+      instrument: optionContract({
+        expiry: localDay(i === 0 ? -14 : 2),
+        strike: String(80 + i),
+      }),
+      opened: "-1",
+      netCash: "80",
+    })),
+  );
+  await stubRoutes(page, source);
+  await page.goto("/dashboard/open-positions?unit=strategy&currency=USD");
+  const board = page.getByRole("article", { name: "Expiry and risk board" });
+  await expect(board.locator("tbody tr")).toHaveCount(10);
+  await expect(
+    page
+      .getByRole("table", { name: "Open positions", exact: true })
+      .locator("tbody tr"),
+  ).toHaveCount(10);
+  await board.getByRole("button", { name: "Show more contracts" }).click();
+  await expect(board.locator("tbody tr")).toHaveCount(13);
+  await board.getByRole("button", { name: weekTitle(localDay(-14)) }).click();
+  await expect(board.locator("tbody tr")).toHaveCount(14);
+});
+
+test("portfolio warnings and assignment simulator use full holdings without editing the journal", async ({
+  page,
+}) => {
+  const { source } = boardFixture();
+  await stubRoutes(page, source);
+  await page.goto(
+    "/dashboard/open-positions?unit=strategy&currency=USD&account=SIM",
+  );
+  const panel = page.getByRole("article", { name: "Portfolio exposure USD" });
+  await expect(panel).toContainText("47,000.00");
+  await panel.getByText("Concentration and warning limits").click();
+  await panel.getByLabel("Underlying limit (%)").fill("80");
+  await panel.getByLabel("Assignment cash budget").fill("40000");
+  await expect(panel).toContainText("XYZ exceeds 80%");
+  await expect(panel).toContainText(
+    "All puts exceed the budget by 7,000.00 USD",
+  );
+  await page.setViewportSize({ width: 375, height: 812 });
+  await panel.getByText("Assignment simulator").click();
+  await expect(
+    panel
+      .getByRole("table", { name: "Assignment scenario" })
+      .locator("tbody td")
+      .nth(3),
+  ).toHaveText("600");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await panel.getByRole("checkbox", { name: "XYZ" }).uncheck();
+  await expect(panel).toContainText("Cash required 0.00 USD");
+  await page.reload();
+  await expect(panel).toContainText(
+    "All puts exceed the budget by 7,000.00 USD",
+  );
 });

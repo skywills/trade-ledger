@@ -8,6 +8,7 @@ import {
 } from "../../shared/symbols.js";
 import { aggregateScope, monthlySpan } from "./aggregate.js";
 import { checkBuild, selectScopeDetails } from "./details.js";
+import { sellerAnalytics } from "./option-seller.js";
 import { parseDetailQuery } from "./query.js";
 import { resolveScope } from "./scope.js";
 import type { AnalyticsSnapshot } from "./snapshot.js";
@@ -145,6 +146,88 @@ export function serializeAnalyticsCsv(
         result.performance.closed,
       );
     }
+    const seller = sellerAnalytics(scope);
+    for (const [name, measures] of [
+      ["capture", seller.capture],
+      ["feeDrag", seller.feeDrag],
+    ] as const) {
+      for (const [metric, value] of Object.entries(measures))
+        add("seller", name, metric, value);
+    }
+    for (const { reason, count } of seller.coverage.exclusions)
+      add("seller", "exclusions", reason, count);
+    add(
+      "seller",
+      "coverage",
+      "included",
+      seller.coverage.included,
+      seller.coverage.included,
+      seller.coverage.candidates,
+    );
+    for (const [key, group] of [
+      ["verticals", seller.verticals],
+      ["coveredCalls", seller.coveredCalls],
+    ] as const) {
+      if (group)
+        for (const metric of [
+          "trades",
+          "eligible",
+          "priced",
+          "credit",
+          "pnl",
+          "capital",
+          "returnPct",
+        ] as const)
+          add(
+            "seller",
+            key,
+            metric,
+            group[metric],
+            metric === "pnl"
+              ? group.eligible
+              : metric === "capital" || metric === "returnPct"
+                ? group.priced
+                : group.trades,
+            group.trades,
+          );
+    }
+    for (const [key, group] of [
+      ["puts", seller.puts],
+      ["calls", seller.calls],
+    ] as const) {
+      for (const metric of [
+        "trades",
+        "premium",
+        "base",
+        "returnPct",
+        "annualisedPct",
+        "annualisedTrades",
+      ] as const)
+        add("seller", key, metric, group[metric]);
+    }
+    for (const [name, groups] of [
+      ["total", [seller.total]],
+      ["outcome", seller.outcomes],
+      ["dte", seller.dte],
+      ["weekday", seller.weekdays],
+    ] as const)
+      for (const row of groups)
+        for (const metric of [
+          "trades",
+          "eligible",
+          "wins",
+          "winRatePct",
+          "pnl",
+          "capturePct",
+        ] as const)
+          add(
+            "seller",
+            `${name}/${row.key}`,
+            metric,
+            row[metric],
+            row.eligible,
+            row.trades,
+          );
     for (const [dimension, rows] of [
       ["strategyType", result.byStrategyType],
       ["underlying", result.byUnderlying],
@@ -171,6 +254,37 @@ export function serializeAnalyticsCsv(
             row.eligible,
             row.closed,
           );
+    for (const [dimension, rows] of [
+      ["strategyType", result.byStrategyType],
+      ["underlying", result.byUnderlying],
+    ] as const)
+      for (const row of rows) {
+        for (const metric of [
+          "missing",
+          "averagePnl",
+          "averageWin",
+          "averageLoss",
+          "grossProfit",
+          "grossLoss",
+          "maxDrawdown",
+        ] as const)
+          add(
+            dimension,
+            row.key,
+            metric,
+            row[metric],
+            row.eligible,
+            row.closed,
+          );
+        add(
+          dimension,
+          row.key,
+          "profitFactor",
+          row.profitFactor.value ?? row.profitFactor.state,
+          row.eligible,
+          row.closed,
+        );
+      }
     for (const metric of ["executions", "tradedSymbols", "netCash"] as const)
       add("transactions", "all", metric, result.transactions[metric]);
     for (const metric of ["commissions", "taxes"] as const) {

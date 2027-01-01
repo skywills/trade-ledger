@@ -176,7 +176,7 @@ function normalizationDecisionInputs(
   };
 }
 
-function excludedImportIds(decisions: readonly Decision[]): Set<Id> {
+export function excludedImportIds(decisions: readonly Decision[]): Set<Id> {
   const excluded = new Set<Id>();
   for (const decision of effectiveDecisions(decisions)) {
     const isExclusion =

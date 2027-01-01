@@ -17,17 +17,38 @@ import {
   useConnectionQueueView,
   useConnectionSelection,
 } from "../lifecycles/ConnectionQueue.js";
+import { connectionSections } from "../lifecycles/connection-batch.js";
 import { connectionGroups, reviewLabel } from "../lifecycles/connections.js";
+import { UnderlyingConnections } from "../lifecycles/UnderlyingConnections.js";
 import { Link, useQuery } from "../navigation.js";
 import { AskAgent, PastAnalyses } from "./AgentReview.js";
 import { DecisionEditor } from "./DecisionEditor.js";
 import { DecisionHistory } from "./DecisionHistory.js";
+import { DismissedSpreads } from "./DismissedSpreads.js";
 import { SpreadSuggestions } from "./SpreadSuggestions.js";
 import { SPREAD_CANDIDATE } from "./spread-api.js";
 
 /** Review queue plus the manual reconciliation editor and revision history. */
 export function ReviewPage() {
-  const decisionId = useQuery().get("decisionId");
+  const query = useQuery();
+  const decisionId = query.get("decisionId");
+  const spread = query.get("spread"),
+    connection = query.get("connection"),
+    expected = query.get("expectedBuildId");
+  if (spread || connection)
+    return (
+      <section key={query.toString()}>
+        <h2>Weekly review item</h2>
+        <p>
+          <Link to="/review">All review items</Link>
+        </p>
+        {spread ? (
+          <SpreadSuggestions target={{ key: spread, expected }} />
+        ) : (
+          connection && <LinkedConnection id={connection} expected={expected} />
+        )}
+      </section>
+    );
   if (!decisionId) return <ReviewQueue />;
   return (
     <section>
@@ -38,6 +59,48 @@ export function ReviewPage() {
       <Link to="/review">All review items</Link>
     </section>
   );
+}
+
+/** Keep the full projection for dependencies, but expose actions only for this group. */
+function LinkedConnection({
+  id,
+  expected,
+}: {
+  id: string;
+  expected: string | null;
+}) {
+  const selection = useConnectionSelection();
+  const { data, error, reload, status } = useJson(
+    "/api/lifecycles?scope=connections",
+    LifecycleListSchema,
+  );
+  if (error) return <ErrorPanel message={error.message} onRetry={reload} />;
+  if (!data || status === "loading")
+    return <Loading label="Loading connection…" />;
+  if (expected && expected !== data.buildId)
+    return (
+      <p role="status">
+        The build changed. Open all review items for the current queue.
+      </p>
+    );
+  for (const section of connectionSections(data)) {
+    const groups = section.groups.filter((g) =>
+      g.suggestions.some((s) => s.id === id),
+    );
+    if (groups.length)
+      return (
+        <div className="connection-queue">
+          <UnderlyingConnections
+            section={{ ...section, groups }}
+            visible={groups}
+            selection={selection}
+            data={data}
+            onChanged={reload}
+          />
+        </div>
+      );
+  }
+  return <p role="status">This connection is no longer pending.</p>;
 }
 
 function ReviewQueue() {
@@ -107,6 +170,14 @@ function ReviewQueue() {
       <SpreadSuggestions
         reloadKey={remote.data?.buildId}
         onCount={setSpreadCount}
+        onChanged={() => {
+          remote.reload();
+          connections.reload();
+          journal.reload();
+        }}
+      />
+      <DismissedSpreads
+        key={remote.data?.buildId}
         onChanged={() => {
           remote.reload();
           connections.reload();

@@ -395,6 +395,33 @@ describe("roll chains", () => {
     ]);
     expect(chainsForLifecycle(s, chains, "L2")).toEqual([]);
     expect(chainsForLifecycle(s, chains, "missing")).toBeNull();
+    const origin = s.projection.allocations.find((a) => a.strategyId === "C");
+    if (!origin) throw Error("missing allocation");
+    const merged = {
+      ...s,
+      rollOrigins: {
+        projection: s.projection,
+        owners: new Map([["C", "solo"]]),
+      },
+    };
+    const cycles = s.projection.lifecycles;
+    cycles.members = ["L1", "L2"].map((lifecycleId) => ({
+      lifecycleId,
+      allocation: {
+        strategyId: "solo",
+        executionKey:
+          lifecycleId === "L1" ? origin.executionKey : "independent",
+        role: origin.role,
+      },
+      quantity: "1",
+      netCash: "0",
+      brokerPnl: null,
+      estimated: false,
+      sources: [],
+    }));
+    const combined = buildRollChains(merged);
+    expect(chainsForLifecycle(merged, combined, "L1")).toHaveLength(1);
+    expect(chainsForLifecycle(merged, combined, "L2")).toEqual([]);
   });
 });
 

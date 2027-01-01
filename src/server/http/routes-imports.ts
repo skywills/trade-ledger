@@ -104,7 +104,13 @@ export async function registerImportRoutes(
 
   app.post("/api/imports/:previewId/commit", async (request) => {
     const { previewId } = request.params as { previewId: string };
-    return commitImport(store, previewId);
+    const target = (request.body as { positionTarget?: unknown } | undefined)
+      ?.positionTarget;
+    return commitImport(
+      store,
+      previewId,
+      typeof target === "string" ? { positionTarget: target } : {},
+    );
   });
 
   app.get("/api/imports", async (request) => {

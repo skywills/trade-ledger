@@ -1,8 +1,6 @@
 import { z } from "zod";
-import { listEnvelopeSchema } from "../../shared/api.js";
-import { request } from "../api.js";
+import { requestJson } from "../api.js";
 import {
-  type CarriedNoteBody,
   legLabel,
   mergeDecision,
   type SpreadDecisionBody,
@@ -18,75 +16,40 @@ import {
  * the other legs would stop being shown. This module finds those records and
  * plans the merge so that none of them is lost silently.
  */
-const HISTORY_PAGE_SIZE = 100;
-
-const HistorySchema = listEnvelopeSchema(
-  z.object({
-    kind: z.string(),
-    payload: z.record(z.string(), z.unknown()),
-    effective: z.boolean(),
-    strategyIds: z.array(z.string()).default([]),
-  }),
-);
-
 export interface LegMetadata {
   strategyId: string;
   notes: string | null;
   stopLoss: string | null;
 }
 
-const nonEmpty = (value: unknown): string | null =>
-  typeof value === "string" && value.trim() !== "" ? value : null;
+const MetadataResponse = z.object({
+  buildId: z.string().nullable(),
+  watermark: z.number().int().nonnegative(),
+  legs: z.array(
+    z.object({
+      strategyId: z.string(),
+      notes: z.string().nullable(),
+      stopLoss: z.string().nullable(),
+    }),
+  ),
+});
 
-/**
- * The note and stop price the journal currently shows for one strategy: its
- * newest effective `notes` and `stop_loss` decisions (history is newest first).
- */
-export async function fetchLegMetadata(
-  strategyId: string,
-  signal?: AbortSignal,
-): Promise<LegMetadata> {
-  let notes: string | null | undefined;
-  let stopLoss: string | null | undefined;
-  for (let page = 1; ; page += 1) {
-    const params = new URLSearchParams({
-      strategyId,
-      pageSize: String(HISTORY_PAGE_SIZE),
-      page: String(page),
-    });
-    const envelope = await request(
-      `/api/decisions?${params}`,
-      HistorySchema,
-      signal ? { signal } : {},
-    );
-    for (const entry of envelope.items) {
-      const targets =
-        entry.payload.strategyId === strategyId ||
-        entry.strategyIds.includes(strategyId);
-      if (!entry.effective || !targets) continue;
-      if (entry.kind === "notes" && notes === undefined)
-        notes = nonEmpty(entry.payload.text);
-      if (entry.kind === "stop_loss" && stopLoss === undefined)
-        stopLoss = nonEmpty(entry.payload.price);
-    }
-    const seen =
-      (envelope.page - 1) * envelope.pageSize + envelope.items.length;
-    const done = notes !== undefined && stopLoss !== undefined;
-    if (done || envelope.items.length === 0 || seen >= envelope.total)
-      return { strategyId, notes: notes ?? null, stopLoss: stopLoss ?? null };
-  }
-}
-
-/** Metadata for every leg of the suggestions, one strategy at a time. */
 export async function fetchSuggestionMetadata(
   suggestions: readonly SpreadSuggestionView[],
   signal?: AbortSignal,
-): Promise<Map<string, LegMetadata>> {
-  const found = new Map<string, LegMetadata>();
-  for (const id of suggestions.flatMap((s) => s.strategyIds)) {
-    if (!found.has(id)) found.set(id, await fetchLegMetadata(id, signal));
-  }
-  return found;
+) {
+  const strategyIds = [...new Set(suggestions.flatMap((s) => s.strategyIds))];
+  const result = await requestJson(
+    "/api/review/spread-metadata",
+    MetadataResponse,
+    "POST",
+    { strategyIds },
+    signal ? { signal } : {},
+  );
+  const metadata = new Map(result.legs.map((row) => [row.strategyId, row]));
+  if (strategyIds.some((id) => !metadata.has(id)))
+    throw new Error("Missing spread leg metadata.");
+  return { metadata, buildId: result.buildId, watermark: result.watermark };
 }
 
 export interface LegRecord {
@@ -159,40 +122,27 @@ export function planNeedsNotice(plan: MergePlan): boolean {
   return plan.noteText !== null;
 }
 
-function carriedNote(
-  plan: MergePlan,
-  text: string,
-  clientRequestId: string,
-): CarriedNoteBody {
-  return {
-    kind: "notes",
-    clientRequestId,
-    author: "user",
-    sources: [],
-    strategyIds: [plan.survivorId],
-    supersedesId: null,
-    payload: { strategyId: plan.survivorId, text },
-  };
-}
-
-/**
- * The decisions that combine one suggestion: the carried note first, so a
- * refusal can never leave a merged trade without it, then the merge. Request
- * ids derive from one base id so a retry repeats the same decisions.
- */
+/** The server saves any carried text and the merge in one transaction. */
 export function mergeDecisions(
   suggestion: SpreadSuggestionView,
   plan: MergePlan,
   clientRequestId: string,
+  perLeg = false,
 ): SpreadFlowDecision[] {
   const merge: SpreadDecisionBody = mergeDecision(
     suggestion,
     clientRequestId,
     plan.survivorId,
   );
-  return plan.noteText === null
-    ? [merge]
-    : [carriedNote(plan, plan.noteText, `${clientRequestId}:note`), merge];
+  if (perLeg) {
+    merge.payload.legRecords = suggestion.legs.map((leg) => ({
+      strategyId: leg.strategyId,
+      label: legLabel(leg),
+    }));
+    return [merge];
+  }
+  if (plan.noteText !== null) merge.carriedNoteText = plan.noteText;
+  return [merge];
 }
 
 export interface ShapeCount {

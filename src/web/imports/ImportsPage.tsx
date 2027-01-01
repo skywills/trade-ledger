@@ -292,7 +292,12 @@ function ImportForm({ listPage }: { listPage: number }) {
           );
         }
       }
-      if (previewOnly) {
+      if (
+        previewOnly ||
+        (!previewReady &&
+          stagedName === null &&
+          entries.some((entry) => entry.backfill))
+      ) {
         setPreviewReady(true);
         return;
       }
@@ -308,6 +313,9 @@ function ImportForm({ listPage }: { listPage: number }) {
           `/api/imports/${encodeURIComponent(entry.id)}/commit`,
           CommitResponseSchema,
           "POST",
+          entry.backfill?.target
+            ? { positionTarget: entry.backfill.target }
+            : undefined,
         );
         confirmed++;
         if (commit.duplicate) duplicates++;
@@ -448,7 +456,12 @@ function ImportForm({ listPage }: { listPage: number }) {
               onClick={() => onConfirm()}
               disabled={busy || !canConfirm}
             >
-              Confirm import
+              {(previewReady || stagedName !== null) &&
+              previews.some((p) => p.backfill?.target)
+                ? previews.every((p) => p.backfill?.target)
+                  ? "Confirm positions only"
+                  : "Confirm imports and position backfills"
+                : "Confirm import"}
             </button>
           </>
         )}
@@ -573,6 +586,12 @@ function ImportForm({ listPage }: { listPage: number }) {
                   {preview.counts.lots} lot
                   {preview.counts.lots === 1 ? "" : "s"}
                 </span>{" "}
+                {preview.counts.summaries > 0 && (
+                  <span className="badge">
+                    {preview.counts.summaries} summary{" "}
+                    {preview.counts.summaries === 1 ? "row" : "rows"}
+                  </span>
+                )}{" "}
                 {preview.counts.cashTransactions > 0 && (
                   <span className="badge">
                     {preview.counts.cashTransactions} cash evidence row
@@ -585,6 +604,76 @@ function ImportForm({ listPage }: { listPage: number }) {
                   {preview.counts.quarantined} quarantined
                 </span>
               </p>
+              {preview.backfill &&
+                (preview.backfill.target ? (
+                  <section aria-label="Position backfill">
+                    <strong>
+                      Open Positions only · {preview.backfill.source} →{" "}
+                      {preview.backfill.target}
+                    </strong>
+                    <p>
+                      All {preview.backfill.matched} trade rows matched an
+                      existing export. Confirm the destination account to add{" "}
+                      {preview.backfill.positions} dated holdings. No trades,
+                      cash or lots will be added. The original CSV keeps its
+                      masked account ID.
+                    </p>
+                  </section>
+                ) : (
+                  <p role="alert">
+                    Masked account {preview.backfill.source} overlaps an
+                    existing account. A backfill requires a complete matching
+                    trade export with broker IDs and Open Positions for one
+                    account. Check the account and export period.
+                  </p>
+                ))}
+              {preview.enrichment && (
+                <section aria-label="Execution impact">
+                  <strong>Estimated change from this file</strong>
+                  <p>
+                    {preview.enrichment.existing} existing executions ·{" "}
+                    {preview.enrichment.added} new executions ·{" "}
+                    {preview.enrichment.enriched} missing Conid
+                    {preview.enrichment.enriched === 1 ? "" : "s"} filled ·{" "}
+                    {preview.enrichment.unchanged} existing executions without a
+                    new Conid · {preview.enrichment.conflicts} identity
+                    conflicts
+                  </p>
+                  {preview.enrichment.conflicts > 0 && (
+                    <p role="alert">
+                      {preview.enrichment.unsafe
+                        ? "This export would change a saved trade or contract ID, split a contract, or drop a reported amount. Keep the original broker ID columns and check Conids and financial fields."
+                        : preview.enrichment.weak > 0
+                          ? "Some overlapping fills have no reliable broker ID. Export the complete original trade period in the same order with only Conid added, or import Open Positions separately."
+                          : "Conflicting broker identifiers or financial details require review. Check the source trades before importing. The rebuild may fail."}
+                    </p>
+                  )}
+                  {previews.length > 1 && (
+                    <p>
+                      Each estimate compares one file with the committed
+                      journal. Overlapping files can affect each other.
+                    </p>
+                  )}
+                </section>
+              )}
+              <p className="muted field-help">
+                Optional statements · Open Positions{" "}
+                {preview.capabilities.includes("section:OpenPositions")
+                  ? "present"
+                  : "absent"}{" "}
+                · Change in NAV{" "}
+                {preview.capabilities.includes("section:ChangeInNAV")
+                  ? "present"
+                  : "absent"}
+              </p>
+              {preview.capabilities.includes("section:OpenPositions") && (
+                <p className="muted field-help">
+                  Positions supply comparison IDs only. They cannot change
+                  historical trade grouping. Compare only when your trade
+                  history covers the same report date. Historical Conid updates
+                  can use Trades alone.
+                </p>
+              )}
               {preview.counts.quarantined > 0 && (
                 <p className="muted field-help">
                   Quarantined rows are lines the importer could not recognise as

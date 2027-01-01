@@ -1432,3 +1432,113 @@
   }
 }
 /* ==== Position board — end ==== */
+
+.dashboard-subtabs,
+.comparison .dashboard-panel-heading {
+  flex-wrap: wrap;
+}
+.comparison .dashboard-filter-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.comparison .dashboard-filter-row select {
+  min-width: 0;
+  width: 100%;
+}
+.comparison table {
+  font-variant-numeric: tabular-nums;
+}
+.comparison :is(th, td):not(:first-child) {
+  text-align: right;
+}
+.comparison th[scope="row"] {
+  color: inherit;
+  font-size: var(--text-sm);
+}
+.comparison th[aria-sort="descending"] {
+  color: var(--accent);
+}
+.comparison tr:first-child td {
+  font-weight: 600;
+}
+.comparison .dashboard-muted {
+  margin-top: var(--space-4);
+}
+
+.exposure details {
+  border-top: 1px solid var(--border);
+  padding: var(--space-3) 0;
+}
+.exposure summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: var(--space-2) 0;
+}
+.exposure .dashboard-panel-heading {
+  flex-wrap: wrap;
+}
+.exposure .dashboard-warning {
+  padding-inline-start: var(--space-6);
+}
+.exposure :is(input, label) {
+  max-width: 100%;
+  min-width: 0;
+}
+.exposure input[type="checkbox"] {
+  vertical-align: middle;
+}
+.exposure meter {
+  width: 5rem;
+}
+.exposure td {
+  font-variant-numeric: tabular-nums;
+}
+
+.weekly-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.weekly-panel fieldset {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+}
+.weekly-controls,
+.weekly-row {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  margin-block: var(--space-3);
+}
+.weekly-row,
+.weekly-panel article {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.weekly-controls label,
+.weekly-check,
+.weekly-panel textarea {
+  display: block;
+  min-width: 0;
+}
+.weekly-controls input:not([type="checkbox"]),
+.weekly-controls select,
+.weekly-panel textarea {
+  width: 100%;
+  min-width: 0;
+  margin-block: var(--space-2);
+}
+.weekly-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.weekly-controls dd {
+  margin: var(--space-2) 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

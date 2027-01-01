@@ -6,6 +6,7 @@ import {
   SavedReview,
 } from "../../shared/insights.js";
 import { requestJson, useJson } from "../api.js";
+import { WeeklyResults } from "../dashboard/WeeklyReview.js";
 import { assetClassLabel, enumLabel } from "../labels.js";
 import { Link } from "../navigation.js";
 import { AgentDraft } from "./AgentDraft.js";
@@ -18,6 +19,36 @@ const initial = {
   tags: "",
   discipline: "unrated",
 };
+function FrozenReview({ id }: { id: string }) {
+  const { data, error, reload } = useJson(
+    `${path}/${encodeURIComponent(id)}`,
+    SavedReview,
+  );
+  if (error)
+    return (
+      <button type="button" onClick={reload}>
+        Retry frozen review
+      </button>
+    );
+  if (!data?.weekly) return <p>Loading snapshot…</p>;
+  return (
+    <WeeklyResults
+      account={data.review.filters.account}
+      currency={data.review.filters.currency}
+      report={data.weekly}
+      buildId={data.review.buildId}
+    />
+  );
+}
+function WeeklyHistory({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Frozen weekly review</summary>
+      {open && <FrozenReview id={id} />}
+    </details>
+  );
+}
 function History() {
   const [page, setPage] = useState(1);
   const { data, error, reload } = useJson(
@@ -74,6 +105,7 @@ function History() {
               Discipline · {review.discipline}{" "}
               {review.tags.map((tag) => ` #${tag}`).join("")}
             </p>
+            {review.weekly && <WeeklyHistory id={id} />}
             <Link to={`/dashboard/reports?${q}`}>Open report scope</Link>
           </article>
         );
@@ -103,7 +135,9 @@ export function ReviewNotebook({
   notes,
   drafts,
   scope,
+  historyVersion = 0,
 }: {
+  historyVersion?: number;
   data: AnalyticsResponse;
   notes: string;
   drafts: Map<string, string>;
@@ -212,7 +246,7 @@ export function ReviewNotebook({
       <p role="status">
         {receipt.revision === revision ? receipt.message : ""}
       </p>
-      <History key={version} />
+      <History key={`${version}:${historyVersion}`} />
     </div>
   );
 }

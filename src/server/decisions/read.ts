@@ -109,26 +109,33 @@ export function readStrategyMetadata(
   const decisions = effectiveDecisions(
     readDecisions(store, decisionWatermark(store)),
   );
-  let notes: string | null = null;
-  let stopLoss: string | null = null;
-  for (const decision of decisions) {
-    const payload = decision.payload;
-    const payloadStrategyId =
-      typeof payload.strategyId === "string" ? payload.strategyId : undefined;
-    const targetsStrategy =
-      payloadStrategyId === strategyId ||
-      decision.strategyIds.includes(strategyId);
-    if (!targetsStrategy) continue;
-    if (decision.kind === "notes" && typeof payload.text === "string") {
-      notes = payload.text;
-    } else if (
-      decision.kind === "stop_loss" &&
-      typeof payload.price === "string"
-    ) {
-      stopLoss = payload.price;
+  const row = indexStrategyMetadata([strategyId], decisions).get(strategyId);
+  return { notes: row?.notes ?? null, stopLoss: row?.stopLoss ?? null };
+}
+
+/** Scan effective decisions in ascending sequence order once for all requested legs. */
+export function indexStrategyMetadata(
+  strategyIds: readonly string[],
+  decisions: readonly Pick<Decision, "kind" | "payload" | "strategyIds">[],
+) {
+  const rows = new Map<
+    string,
+    { strategyId: string; notes: string | null; stopLoss: string | null }
+  >();
+  for (const strategyId of strategyIds)
+    rows.set(strategyId, { strategyId, notes: null, stopLoss: null });
+  for (const d of decisions) {
+    if (d.kind !== "notes" && d.kind !== "stop_loss") continue;
+    for (const id of [...d.strategyIds, d.payload.strategyId]) {
+      const row = typeof id === "string" ? rows.get(id) : undefined;
+      if (!row) continue;
+      if (d.kind === "notes" && typeof d.payload.text === "string")
+        row.notes = d.payload.text;
+      if (d.kind === "stop_loss" && typeof d.payload.price === "string")
+        row.stopLoss = d.payload.price;
     }
   }
-  return { notes, stopLoss };
+  return rows;
 }
 
 /** The labels in effect for one strategy and the decision that set them. */

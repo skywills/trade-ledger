@@ -35,6 +35,8 @@ const SuggestionIssueSchema = z.object({
     currency: z.string(),
     underlying: z.string(),
     openingDate: z.string(),
+    openedTogether: z.string().optional(),
+    closedTogether: z.string().optional(),
     expiry: z.string(),
     premium: z.string(),
     legs: z.array(LegSchema).min(2),
@@ -125,6 +127,7 @@ export function legLabel(leg: SpreadLegView): string {
 }
 
 export interface SpreadDecisionBody {
+  carriedNoteText?: string;
   kind: "group_merge" | "rejection";
   clientRequestId: string;
   author: "user";
@@ -195,12 +198,16 @@ export async function fetchSpreadSuggestions(
   signal?: AbortSignal,
 ): Promise<LoadedSuggestions> {
   const suggestions: SpreadSuggestionView[] = [];
+  let firstBuild: string | null = null;
   for (let page = 1; ; page += 1) {
     const envelope = await request(
       `/api/review?code=${SPREAD_CANDIDATE}&pageSize=${REVIEW_PAGE_SIZE}&page=${page}`,
       ReviewPageSchema,
       signal ? { signal } : {},
     );
+    if (page === 1) firstBuild = envelope.buildId;
+    if (envelope.buildId !== firstBuild)
+      throw new Error("Build changed while reading spreads.");
     suggestions.push(...parseSpreadSuggestions(envelope.items));
     const seen =
       (envelope.page - 1) * envelope.pageSize + envelope.items.length;
@@ -210,17 +217,15 @@ export async function fetchSpreadSuggestions(
 }
 
 /** Any decision this flow records: a merge, a dismissal or a carried note. */
-export type SpreadFlowDecision = SpreadDecisionBody | CarriedNoteBody;
-
-export interface CarriedNoteBody {
-  kind: "notes";
-  clientRequestId: string;
-  author: "user";
-  sources: [];
-  strategyIds: string[];
-  supersedesId: null;
-  payload: { strategyId: string; text: string };
-}
+export type SpreadFlowDecision =
+  | SpreadDecisionBody
+  | {
+      kind: "spread_dismissal_withdrawal";
+      clientRequestId: string;
+      supersedesId: string;
+      author: "user";
+      payload: { evidenceHash: string };
+    };
 
 /** Step 1: append one decision. Idempotent on `clientRequestId`. */
 export async function postSpreadDecision(
@@ -267,12 +272,29 @@ export interface BulkOutcome {
 export async function applySpreadDecisions(
   groups: readonly (readonly SpreadFlowDecision[])[],
   signal?: AbortSignal,
+  guard?: { expectedBuildId: string; expectedWatermark: number },
 ): Promise<BulkOutcome> {
   let applied = 0;
+  let watermark = guard?.expectedWatermark ?? 0;
   let failure: unknown | null = null;
   for (const group of groups) {
     try {
-      for (const body of group) await postSpreadDecision(body);
+      for (const body of group) {
+        if (!guard) await postSpreadDecision(body);
+        else {
+          const { decision } = await requestJson(
+            "/api/decisions",
+            DecisionResponseSchema,
+            "POST",
+            {
+              ...body,
+              expectedBuildId: guard.expectedBuildId,
+              expectedWatermark: watermark,
+            },
+          );
+          watermark = Math.max(watermark, decision.sequence);
+        }
+      }
       applied += 1;
     } catch (caught) {
       failure = caught ?? new Error("The decision was refused.");

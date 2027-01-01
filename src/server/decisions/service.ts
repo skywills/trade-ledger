@@ -17,7 +17,7 @@ import {
   readDecisions,
 } from "./read.js";
 import { findStrategyId, strategyAnchorKey } from "./registry.js";
-import { DECISION_KINDS, DecisionInputSchema } from "./schemas.js";
+import { DECISION_KINDS, DecisionInputSchema, notesInput } from "./schemas.js";
 
 import { validateDecisionInput } from "./validation.js";
 
@@ -43,9 +43,63 @@ export async function appendDecision(
   rawInput: unknown,
   expectedWatermark: number,
 ): Promise<Decision> {
-  return write(store, () =>
-    appendDecisionInTransaction(store, rawInput, expectedWatermark),
-  );
+  return write(store, () => {
+    if (
+      !rawInput ||
+      typeof rawInput !== "object" ||
+      !("carriedNoteText" in rawInput)
+    )
+      return appendDecisionInTransaction(store, rawInput, expectedWatermark);
+
+    const parsed = DecisionInputSchema.safeParse(rawInput);
+    const text = rawInput.carriedNoteText;
+    if (
+      !parsed.success ||
+      parsed.data.kind !== "group_merge" ||
+      parsed.data.payload.legRecords ||
+      typeof text !== "string" ||
+      !text.length
+    )
+      throw new AppError(
+        "INVALID_INPUT",
+        "Carried notes require a combined spread.",
+        400,
+      );
+
+    const merge = parsed.data;
+    const strategyId = merge.payload.chosenStrategyId;
+    const clientRequestId = `${merge.clientRequestId}:note`;
+    // A lost response may replay both writes. Never attach an unrelated
+    // existing note to a new merge or advance past a concurrent decision.
+    const existing = store.db.prepare(
+      "SELECT kind, payload_json, sequence FROM decisions WHERE client_request_id = ?",
+    );
+    const prior = existing.get(merge.clientRequestId) as
+      | Pick<DecisionRow, "kind" | "payload_json" | "sequence">
+      | undefined;
+    const note = existing.get(clientRequestId) as typeof prior;
+    if (prior || note) {
+      if (
+        prior?.kind === "group_merge" &&
+        note?.kind === "notes" &&
+        prior.sequence === note.sequence + 1 &&
+        prior.payload_json === JSON.stringify(merge.payload) &&
+        note.payload_json === JSON.stringify({ strategyId, text })
+      )
+        return appendDecisionInTransaction(store, rawInput, expectedWatermark);
+      throw new AppError(
+        "STALE_INPUT",
+        "This request ID was already used for different changes.",
+        409,
+      );
+    }
+    appendDecisionInTransaction(
+      store,
+      notesInput({ strategyId, text, clientRequestId, author: merge.author }),
+      expectedWatermark,
+    );
+    return appendDecisionInTransaction(store, rawInput, expectedWatermark + 1);
+  });
 }
 
 /** Caller owns the serialized SQLite transaction, including any related proposal state. */
@@ -89,6 +143,30 @@ export function appendDecisionInTransaction(
       )
       .get(existing.id) as DecisionRow;
     return readDecisionRow(row);
+  }
+  if (
+    rawInput &&
+    typeof rawInput === "object" &&
+    "expectedBuildId" in rawInput
+  ) {
+    const build = readActiveBuild(store.db);
+    if (
+      !build ||
+      rawInput.expectedBuildId !== build.id ||
+      (input.kind === "group_merge" &&
+        retainedNormalizationInputsChanged(
+          store,
+          build.ledger_build_id,
+          current,
+          LEDGER_PARSER_VERSION,
+        ))
+    ) {
+      throw new AppError(
+        "STALE_INPUT",
+        "The build or imports changed. Rebuild and refresh Review before continuing.",
+        409,
+      );
+    }
   }
   if (current !== expectedWatermark) {
     throw new AppError(

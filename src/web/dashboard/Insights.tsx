@@ -7,6 +7,7 @@ import {
 } from "../../shared/performance-insights.js";
 import { ErrorPanel, Loading, TableScroll } from "../components.js";
 import { RollChainSummary } from "../journal/RollChain.js";
+import { AttributionPanel } from "./AttributionPanel.js";
 import { queryString, useResource } from "./api.js";
 import { Calendar } from "./Calendar.js";
 import { rate } from "./KpiCards.js";
@@ -138,6 +139,7 @@ export function Insights({
         Expectancy includes breakevens. Reward / risk requires wins and losses
         and measures realized outcomes only.
       </p>
+      <AttributionPanel data={data} />
       <div className="dashboard-two-column">
         <Calendar data={data} />
         <article className="dashboard-panel">

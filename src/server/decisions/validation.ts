@@ -397,6 +397,21 @@ export function validateDecisionInput(
     }
   }
   switch (input.kind) {
+    case "spread_dismissal_withdrawal": {
+      const target = effectiveDecisions(readDecisions(store, watermark)).find(
+        (d) => d.id === input.supersedesId,
+      );
+      if (
+        target?.kind !== "rejection" ||
+        target.payload.evidenceHash !== input.payload.evidenceHash
+      )
+        throw new AppError(
+          "STALE_INPUT",
+          "This spread dismissal is no longer active.",
+          409,
+        );
+      break;
+    }
     case "identity_binding":
       assertValidSource(store.db, input.payload.source);
       {

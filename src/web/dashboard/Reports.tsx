@@ -6,6 +6,8 @@ import { assetClassLabel, enumLabel } from "../labels.js";
 import { Link } from "../navigation.js";
 import { Overview } from "./Overview.js";
 import { isLatestActivityMonth, localToday, monthName } from "./query.js";
+import { Statements } from "./Statements.js";
+import { WeeklyReview } from "./WeeklyReview.js";
 /**
  * The notes to show for `scope`. What was typed belongs to the scope it was
  * typed in: Reports stays mounted while a new period loads, so an edit made
@@ -26,6 +28,7 @@ export function Reports({
   data: AnalyticsResponse;
   drafts: Map<string, string>;
 }) {
+  const [history, setHistory] = useState(0);
   const scope = JSON.stringify([data.buildId, data.filters]);
   const [typed, setTyped] = useState<{ scope: string; text: string } | null>(
     null,
@@ -101,6 +104,13 @@ export function Reports({
             <span key={filter}>{filter}</span>
           ))}
       </div>
+      <WeeklyReview
+        drafts={drafts}
+        key={scope}
+        data={data}
+        onSave={() => setHistory((v) => v + 1)}
+      />
+      <Statements data={data} />
       <Overview data={data} />
       <div className="dashboard-two-column">
         <article className="dashboard-panel">
@@ -253,6 +263,7 @@ export function Reports({
           dated copy in this journal.
         </p>
         <ReviewNotebook
+          historyVersion={history}
           key={scope}
           data={data}
           notes={notes}

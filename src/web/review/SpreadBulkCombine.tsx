@@ -1,5 +1,5 @@
 import { enumLabel } from "../labels.js";
-import type { SpreadSuggestionView } from "./spread-api.js";
+import { legLabel, type SpreadSuggestionView } from "./spread-api.js";
 import {
   countByShape,
   type MergePlan,
@@ -40,6 +40,8 @@ export function MergeNotice({ plan }: { plan: MergePlan | null }) {
 export interface SpreadBulkConfirmProps {
   suggestions: readonly SpreadSuggestionView[];
   plans: ReadonlyMap<string, MergePlan>;
+  selected?: boolean;
+  perLeg?: boolean;
   busy: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -55,13 +57,43 @@ export function SpreadBulkConfirm(props: SpreadBulkConfirmProps) {
   return (
     <section
       className="card spread-bulk-confirm"
-      aria-label="Combine all suggested spreads"
+      aria-label={
+        props.selected
+          ? "Combine selected spreads"
+          : "Combine all suggested spreads"
+      }
     >
       <p>
-        Combine all {total} suggested {total === 1 ? "spread" : "spreads"} into
-        one trade each? Amounts are kept; only the grouping changes. The journal
-        is rebuilt once at the end.
+        Combine {props.selected ? "these" : "all"} {total} suggested{" "}
+        {total === 1 ? "spread" : "spreads"} into one trade each? Amounts are
+        kept; only the grouping changes. The journal is rebuilt once at the end.
       </p>
+      <p>
+        {props.suggestions.reduce((sum, s) => sum + s.strategyIds.length, 0)}{" "}
+        trades become {total}. Multi-leg trades are excluded from single-leg
+        seller metrics.
+      </p>
+      <details>
+        <summary>Review included legs and accounts</summary>
+        <ul>
+          {props.suggestions.map((s) => (
+            <li key={s.key}>
+              {s.account} · {s.currency} · {s.underlying} · {s.openingDate} →{" "}
+              {s.expiry}
+              <ul>
+                {s.legs.map((leg) => (
+                  <li key={leg.strategyId}>
+                    {legLabel(leg)}
+                    {leg.strategyId === props.plans.get(s.key)?.survivorId && (
+                      <strong> · Keeps trade ID</strong>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      </details>
       <ul aria-label="Suggestions by underlying and shape">
         {countByShape(props.suggestions).map((row) => (
           <li key={`${row.underlying}:${row.shape}`}>
@@ -69,15 +101,19 @@ export function SpreadBulkConfirm(props: SpreadBulkConfirmProps) {
           </li>
         ))}
       </ul>
-      {annotated.map(({ suggestion, plan }) => (
-        <div key={suggestion.key}>
-          <p>
-            {suggestion.underlying} {enumLabel(suggestion.shape)}, opened{" "}
-            {suggestion.openingDate}:
-          </p>
-          <MergeNotice plan={plan} />
-        </div>
-      ))}
+      {props.perLeg ? (
+        <p>Each leg keeps its own editable notes and stop price.</p>
+      ) : (
+        annotated.map(({ suggestion, plan }) => (
+          <div key={suggestion.key}>
+            <p>
+              {suggestion.account} · {suggestion.underlying}{" "}
+              {enumLabel(suggestion.shape)}, opened {suggestion.openingDate}:
+            </p>
+            <MergeNotice plan={plan} />
+          </div>
+        ))
+      )}
       <div className="spread-suggestion-actions">
         <button
           type="button"
@@ -85,7 +121,7 @@ export function SpreadBulkConfirm(props: SpreadBulkConfirmProps) {
           disabled={props.busy}
           onClick={props.onConfirm}
         >
-          Confirm combine all {total}
+          Confirm combine {props.selected ? "selected" : "all"} {total}
         </button>
         <button type="button" disabled={props.busy} onClick={props.onCancel}>
           Cancel

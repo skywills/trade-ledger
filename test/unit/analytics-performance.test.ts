@@ -1,7 +1,9 @@
 import { Decimal } from "decimal.js";
 import { describe, expect, it } from "vitest";
 import { aggregateAnalytics } from "../../src/server/analytics/aggregate.js";
+import { serializeAnalyticsCsv } from "../../src/server/analytics/csv.js";
 import { dailySeries } from "../../src/server/analytics/performance.js";
+import { parseExportQuery } from "../../src/server/analytics/query.js";
 import { resolveScope } from "../../src/server/analytics/scope.js";
 import { AnalyticsResponseSchema } from "../../src/shared/analytics.js";
 import {
@@ -269,4 +271,80 @@ it("groups sparse dates once while retaining missing values and drawdown", () =>
     },
   ]);
   expect(reads).toBeLessThanOrEqual(scope.closed.length);
+});
+
+it("compares each group on its own daily curve with incomplete and zero results", () => {
+  const s = snapshot();
+  s.projection.strategies = [
+    strategy({ id: "a", brokerPnl: "20", closeDate: "2026-09-01" }),
+    strategy({ id: "b", brokerPnl: "-12", closeDate: "2026-09-02" }),
+    strategy({ id: "c", brokerPnl: "3", closeDate: "2026-09-02" }),
+    strategy({ id: "d", brokerPnl: "0", closeDate: "2026-09-03" }),
+    strategy({ id: "e", brokerPnl: null, closeDate: "2026-09-04" }),
+    strategy({
+      id: "f",
+      type: "short_put",
+      brokerPnl: "100",
+      closeDate: "2026-09-02",
+    }),
+    strategy({
+      id: "g",
+      type: "long_put",
+      brokerPnl: null,
+      closeDate: "2026-09-03",
+    }),
+  ];
+  const result = AnalyticsResponseSchema.parse(
+    aggregateAnalytics(s, {
+      unit: "strategy",
+      currency: "USD",
+      basis: "broker",
+    }),
+  );
+  expect(result.byStrategyType).toMatchObject([
+    {
+      label: "short_put",
+      profitFactor: { state: "no-losses" },
+      maxDrawdown: "0",
+    },
+    {
+      label: "stock",
+      closed: 5,
+      eligible: 4,
+      missing: 1,
+      averagePnl: "2.75",
+      averageLoss: "-12",
+      averageWin: "11.5",
+      winRatePct: "50",
+      profitFactor: { state: "finite", value: "1.916666666667" },
+      maxDrawdown: "9",
+    },
+    {
+      label: "long_put",
+      averagePnl: null,
+      profitFactor: { state: "unavailable" },
+      maxDrawdown: null,
+    },
+  ]);
+  const { csv } = serializeAnalyticsCsv(
+    s,
+    parseExportQuery({
+      unit: "strategy",
+      basis: "broker",
+      currency: "USD",
+      dataset: "summary",
+      expectedBuildId: "build",
+    }),
+  );
+  expect(csv).toContain('"strategyType","value:stock","averagePnl","2.75"');
+  expect(csv).toContain(
+    '"strategyType","value:short_put","profitFactor","no-losses"',
+  );
+  expect(csv).toContain('"underlying","__unknown__","maxDrawdown","0"');
+  expect(result.byUnderlying[0]).toMatchObject({
+    closed: 7,
+    eligible: 5,
+    maxDrawdown: "0",
+    averagePnl: "22.2",
+  });
 });

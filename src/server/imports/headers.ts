@@ -42,6 +42,18 @@ export const CANONICAL_FIELDS = [
   "Amount",
   "TransactionID",
   "TradeQuantity",
+  "ReportDate",
+  "MarkPrice",
+  "PositionValue",
+  "FifoPnlUnrealized",
+  "Position",
+  "FromDate",
+  "ToDate",
+  "StartingValue",
+  "EndingValue",
+  "BaseCurrency",
+  "DepositsWithdrawals",
+  "TWR",
 ] as const;
 
 export type CanonicalField = (typeof CANONICAL_FIELDS)[number];
@@ -49,6 +61,21 @@ export type CanonicalField = (typeof CANONICAL_FIELDS)[number];
 const CANONICAL_FIELD_SET: ReadonlySet<string> = new Set(CANONICAL_FIELDS);
 
 export const HEADER_ALIASES: Readonly<Record<string, CanonicalField>> = {
+  "Mark Price": "MarkPrice",
+  "Position Value": "PositionValue",
+  "FIFO P/L Unrealized": "FifoPnlUnrealized",
+  "Report Date": "ReportDate",
+  "Asset Class": "AssetClass",
+  "Underlying Symbol": "UnderlyingSymbol",
+  "Level of Detail": "LevelOfDetail",
+  ConID: "Conid",
+  "From Date": "FromDate",
+  "To Date": "ToDate",
+  "Starting Value": "StartingValue",
+  "Ending Value": "EndingValue",
+  "Base Currency": "BaseCurrency",
+  "Deposits/Withdrawals": "DepositsWithdrawals",
+  "Time Weighted Rate of Return": "TWR",
   Price: "TradePrice",
   Commission: "IBCommission",
   Code: "Notes/Codes",

@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
+import { premiumComponents } from "../../src/server/analytics/option-seller.js";
 import { optionAnalytics } from "../../src/server/analytics/options.js";
 import { parseAnalyticsQuery } from "../../src/server/analytics/query.js";
 import { resolveScope } from "../../src/server/analytics/scope.js";
@@ -16,6 +17,7 @@ import {
   fixture,
   protection,
   put,
+  stock,
 } from "../fixtures/lifecycles.js";
 
 type Fixture = ReturnType<typeof fixture>;
@@ -51,7 +53,7 @@ function seller(f: Fixture, query: Record<string, string> = {}) {
   );
   const data = OptionsSchema.parse(optionAnalytics(scope));
   if (!data.seller) throw new Error("Missing seller block");
-  return { data, seller: data.seller };
+  return { data, seller: data.seller, scope };
 }
 
 const row = (rows: SellerBucket[], key: string) =>
@@ -339,6 +341,47 @@ it("finds the assigned put and the later call inside one lifecycle", () => {
     ),
   );
   const { seller: s } = seller(f, { unit: "lifecycle" });
+  expect(s.coveredCalls?.trades).toBe(0);
+  f.projection.lifecycles = accountLifecycles(
+    f.ledger,
+    f.projection,
+    projectLifecycles(
+      f.ledger,
+      f.projection,
+      [
+        {
+          id: "confirmed",
+          sequence: 1,
+          kind: "lifecycle_attachment",
+          supersedesId: null,
+          sources: [],
+          strategyIds: ["call"],
+          payload: {
+            opening: {
+              strategyId: "call",
+              executionKey: "write",
+              role: "open",
+            },
+            targets: [{ lifecycleId: "p-open", quantity: "-1" }],
+          },
+        },
+      ],
+      ({ openingExecutionKey }) => openingExecutionKey,
+    ),
+  );
+  for (const unit of ["strategy", "lifecycle"])
+    expect(seller(f, { unit }).seller.coveredCalls).toMatchObject({
+      trades: 1,
+      capital: "10000",
+      pnl: "90",
+      returnPct: "0.9",
+    });
+  for (const unit of ["strategy", "lifecycle"]) {
+    const { scope } = seller(f, { unit });
+    expect(premiumComponents(scope).completed.map((r) => r.kind)).toContain(
+      "Covered call",
+    );
+  }
   // Put: 200 ÷ 10,000, held one day. Call: 100 ÷ 10,500.
   expect(s.puts).toMatchObject({ trades: 1, returnPct: "2" });
   expect(s.puts.annualisedPct).toBe("730");
@@ -380,4 +423,179 @@ it("shows Unavailable, not zero, when nothing qualifies", () => {
   expect(html).toContain("Unavailable");
   expect(html).toContain("No closed single-leg short options");
   expect(html).not.toContain("0.00%");
+});
+
+it("prices only protected credit verticals and keeps missing results out of pooled return", () => {
+  const f = book();
+  const spread = f.ledger.executions.filter((e) => e.key.startsWith("g"));
+  for (const e of spread) e.brokerIds.IBOrderID = e.action;
+  expect(seller(f).seller.verticals).toMatchObject({
+    trades: 1,
+    priced: 1,
+    credit: "198",
+    capital: "802",
+    pnl: "156",
+    returnPct: "19.451371571072",
+  });
+  const close = f.projection.allocations.find((a) => a.executionKey === "g3");
+  if (close) close.brokerPnl = null;
+  expect(seller(f, { basis: "broker" }).seller.verticals).toMatchObject({
+    trades: 1,
+    priced: 0,
+    eligible: 0,
+    pnl: null,
+    returnPct: null,
+  });
+  expect(seller(book()).seller.verticals).toMatchObject({
+    trades: 1,
+    priced: 0,
+    returnPct: null,
+  });
+  expect(seller(f, { from: "2026-10-09" }).seller.verticals?.trades).toBe(0);
+});
+it("does not treat offsetting quantities on different open contracts as closed", () => {
+  const f = fixture([
+    ["v", fill("a", put, "-2", "500", "-1", 1, "open")],
+    ["v", fill("b", protection, "2", "-200", "-1", 1, "open")],
+    ["v", fill("c", put, "1", "-50", "-1", 8, "close")],
+    ["v", fill("d", protection, "-1", "10", "-1", 8, "close")],
+  ]);
+  expect(seller(f).seller.verticals?.trades).toBe(0);
+});
+
+it("tracks protection through successive matched fills and detects a gap", () => {
+  const pair = (key: string, minute: string, action: "open" | "close") => {
+    const open = action === "open";
+    const rows = [
+      execution(
+        `${key}short`,
+        put,
+        open ? "-1" : "1",
+        open ? "300" : "-50",
+        open ? 1 : 8,
+        action,
+      ),
+      execution(
+        `${key}long`,
+        protection,
+        open ? "1" : "-1",
+        open ? "-100" : "10",
+        open ? 1 : 8,
+        action,
+      ),
+    ];
+    for (const e of rows) {
+      e.rawDateTime = `${e.date}T10:${minute}:00Z`;
+      e.brokerIds.IBOrderID = action;
+    }
+    return rows;
+  };
+  const rows = [
+    ...pair("a", "00", "open"),
+    ...pair("b", "01", "open"),
+    ...pair("c", "00", "close"),
+    ...pair("d", "01", "close"),
+  ];
+  const f = fixture(rows.map((e) => ["spread", e]));
+  expect(seller(f).seller.verticals).toMatchObject({
+    priced: 1,
+    capital: "1600",
+  });
+  const late = rows.find((e) => e.key === "blong");
+  if (!late) throw Error("missing protection");
+  late.rawDateTime = `${late.date}T10:02:00Z`;
+  expect(seller(f).seller.verticals?.priced).toBe(0);
+});
+
+it("distinguishes sequential calls from overlapping or ambiguous same-day calls", () => {
+  const next = execution("next", call, "-1", "100", 5, "open");
+  const f = fixture([
+    ["stock", execution("buy", stock, "100", "-10000", 1, "open")],
+    ["a", execution("start", call, "-1", "100", 3, "open")],
+    ["a", execution("end", call, "1", "-20", 5, "close")],
+    ["b", next],
+    ["b", execution("finish", call, "1", "-15", 7, "close")],
+  ]);
+  f.projection.lifecycles = {
+    version: 1,
+    lifecycles: [],
+    members: f.projection.allocations.map((a) => ({
+      lifecycleId: "shares",
+      allocation: a,
+      quantity: a.quantity,
+      netCash: a.netCash,
+      brokerPnl: null,
+      estimated: false,
+      sources: [],
+    })),
+    suggestions: [],
+    issues: [],
+    campaigns: [],
+    valuations: [],
+  };
+  for (const [hour, count] of [
+    ["13", 2],
+    ["12", 0],
+    ["11", 0],
+  ] as const) {
+    next.rawDateTime = `${next.date}T${hour}:00:00Z`;
+    expect(seller(f).seller.coveredCalls?.trades).toBe(count);
+  }
+});
+
+it("keeps completed credit verticals when the risk denominator is nonpositive", () => {
+  const f = fixture([
+    ["v", fill("a", protection, "1", "-200", "0", 1, "open")],
+    ["v", fill("b", put, "-1", "1250", "0", 2, "open")],
+    ["v", fill("c", put, "1", "-50", "0", 7, "close")],
+    ["v", fill("d", protection, "-1", "10", "0", 8, "close")],
+  ]);
+  const { seller: s, scope } = seller(f);
+  expect(s.verticals).toMatchObject({
+    trades: 1,
+    priced: 0,
+    credit: "1050",
+    pnl: "1010",
+    returnPct: null,
+  });
+  expect(premiumComponents(scope).completed).toMatchObject([
+    { kind: "Bull put", kept: "1010" },
+  ]);
+});
+
+it("requires coverage of every lifecycle slice for a strategy-level covered call", () => {
+  const f = fixture([
+    ["shares-a", execution("buy-a", stock, "100", "-10000", 1, "open")],
+    ["shares-b", execution("buy-b", stock, "100", "-9900", 2, "open")],
+    ["calls", execution("sell-a", call, "-1", "100", 3, "open")],
+    ["calls", execution("sell-b", call, "-1", "120", 4, "open")],
+    ["calls", execution("close-a", call, "1", "-10", 5, "close")],
+    ["calls", execution("close-b", call, "1", "-20", 6, "close")],
+  ]);
+  const members = f.projection.allocations.map((a) => ({
+    lifecycleId: a.executionKey.slice(-1),
+    allocation: a,
+    quantity: a.quantity,
+    netCash: a.netCash,
+    brokerPnl: null,
+    estimated: false,
+    sources: [],
+  }));
+  f.projection.lifecycles = {
+    version: 1,
+    lifecycles: [],
+    members,
+    suggestions: [],
+    issues: [],
+    campaigns: [],
+    valuations: [],
+  };
+  const kinds = () =>
+    premiumComponents(seller(f).scope).completed.map((r) => r.kind);
+  expect(kinds()).toEqual(["Covered call"]);
+  for (const m of members) {
+    if (m.allocation.strategyId === "calls" && m.lifecycleId === "b")
+      m.lifecycleId = "unlinked";
+  }
+  expect(kinds()).toEqual(["Other short call"]);
 });

@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { Id, Issue, ParsedImport, RawRow } from "../../shared/domain.js";
 import { AppError } from "../../shared/errors.js";
+import { decisionWatermark } from "../decisions/read.js";
+import { previewEnrichment } from "../ledger/normalize.js";
 import { type Store, write } from "../storage/database.js";
+import {
+  isPosition,
+  type PositionBackfill,
+  positionBackfill,
+} from "./account-backfill.js";
 import { DEFAULT_FLEX_LIMIT_BYTES, parseFlex } from "./csv.js";
 import {
   contentRelativePath,
@@ -36,12 +43,14 @@ export interface ImportPreviewCounts {
 }
 
 export interface ImportPreview {
+  backfill?: PositionBackfill;
+  enrichment?: ReturnType<typeof previewEnrichment>;
   id: Id;
   hash: string;
   capabilities: string[];
   counts: ImportPreviewCounts;
   issues: Issue[];
-  /** False only when parsing found file-level fatal errors; row quarantines never block a commit. */
+  /** False for fatal file errors or unsafe overlaps without broker identifiers. */
   committable: boolean;
   /** Distinct account ids on the file's executions and cash rows, sorted. */
   accounts: string[];
@@ -182,6 +191,7 @@ export interface ImportFaults {
 }
 
 export interface ImportServiceOptions {
+  positionTarget?: string;
   faults?: ImportFaults;
   now?: () => Date;
   limitBytes?: number;
@@ -191,7 +201,21 @@ export interface RecoveryOptions {
   now?: () => Date;
 }
 
+function enrichmentBaseline(store: Store) {
+  return JSON.stringify([
+    // Recheck staged previews from versions with weaker identity guards.
+    "identity-v2",
+    decisionWatermark(store),
+    store.db
+      .prepare("SELECT COUNT(*) FROM imports WHERE status='committed'")
+      .pluck()
+      .get(),
+  ]);
+}
 interface PreviewMeta {
+  enrichmentBaseline?: string;
+  backfill?: PositionBackfill;
+  enrichment?: ReturnType<typeof previewEnrichment>;
   capabilities: string[];
   counts: ImportPreviewCounts;
   issues: Issue[];
@@ -320,6 +344,8 @@ export function readPreviewSummary(
     preview: {
       id: record.id,
       hash: record.sha256,
+      ...(meta.backfill ? { backfill: meta.backfill } : {}),
+      ...(meta.enrichment ? { enrichment: meta.enrichment } : {}),
       capabilities: meta.capabilities,
       counts: meta.counts,
       issues: meta.issues,
@@ -397,17 +423,34 @@ export async function previewImport(
   const now = (options.now ?? defaultNow)();
   await sweepExpiredPreviews(store, now);
 
+  const backfill = positionBackfill(store, parsed);
+  const effective = backfill?.target
+    ? { ...parsed, rows: parsed.rows.filter(isPosition) }
+    : parsed;
+  const enrichment = backfill
+    ? undefined
+    : previewEnrichment(store, parsed, previewId, input.timezone);
   const meta: PreviewMeta = {
+    ...(backfill ? { backfill } : {}),
+    ...(enrichment
+      ? { enrichment, enrichmentBaseline: enrichmentBaseline(store) }
+      : {}),
     capabilities: parsed.capabilities,
-    counts: countRows(parsed),
+    counts: countRows(effective),
     issues: parsed.issues.map((issue) => qualifyIssue(issue, previewId)),
-    committable: !parsed.issues.some(hasFileLevelSource),
+    committable:
+      backfill?.target !== null &&
+      !enrichment?.weak &&
+      !enrichment?.unsafe &&
+      !parsed.issues.some(hasFileLevelSource),
     timezone: input.timezone,
-    ...summarizeImportScope(parsed.rows),
+    ...summarizeImportScope(effective.rows),
   };
   const preview: ImportPreview = {
     id: previewId,
     hash: parsed.hash,
+    ...(backfill ? { backfill } : {}),
+    ...(enrichment ? { enrichment } : {}),
     capabilities: meta.capabilities,
     counts: meta.counts,
     issues: meta.issues,
@@ -438,7 +481,7 @@ export async function previewImport(
 
 /**
  * Commits a staged preview: promote staged bytes to the content-addressed
- * original, insert the import and every raw row in one transaction, then mark
+ * original, insert the import and selected raw rows in one transaction, then mark
  * the preview committed. Every crash point resumes idempotently — a retried
  * commit either completes the missing step or recognizes the committed
  * original by hash and reports it as a duplicate.
@@ -477,6 +520,15 @@ export async function commitImport(
     );
   }
 
+  if (
+    meta.backfill &&
+    (!meta.backfill.target || options.positionTarget !== meta.backfill.target)
+  )
+    throw new AppError(
+      "POSITION_TARGET_REQUIRED",
+      "Confirm the destination account to import only Open Positions.",
+      409,
+    );
   options.faults?.beforePromote?.();
   promoteStagedOriginal(store.sourceRoot, record.sha256, previewId);
   options.faults?.afterPromote?.();
@@ -506,6 +558,41 @@ export async function commitImport(
       duplicate = true;
       return;
     }
+    // Repeat the account check inside the writer queue, including for
+    // older previews created before the overlapping export was imported.
+    const match = positionBackfill(store, parsed);
+    if (
+      match?.target !== meta.backfill?.target ||
+      match?.source !== meta.backfill?.source ||
+      match?.target === null
+    )
+      throw new AppError(
+        "IMPORT_PREVIEW_STALE",
+        "Account matches changed. Preview the export again.",
+        409,
+      );
+    // A file from another tab (or earlier in a batch) may have introduced
+    // an overlap after this preview. Recheck inside the serialized write.
+    if (!match && meta.enrichmentBaseline !== enrichmentBaseline(store)) {
+      const updated = previewEnrichment(
+        store,
+        parsed,
+        previewId,
+        meta.timezone,
+      );
+      if (
+        updated &&
+        (updated.weak ||
+          updated.unsafe ||
+          updated.conflicts > (meta.enrichment?.conflicts ?? 0))
+      ) {
+        throw new AppError(
+          "IMPORT_PREVIEW_STALE",
+          "Other imports changed the matching trades. Preview this file again before committing.",
+          409,
+        );
+      }
+    }
     importId = randomUUID();
     store.db
       .prepare(
@@ -521,6 +608,7 @@ export async function commitImport(
         now.toISOString(),
         FLEX_PARSER_VERSION,
         JSON.stringify({
+          ...(match ? { positionBackfill: match } : {}),
           capabilities: meta.capabilities,
           timezone: meta.timezone,
         }),
@@ -531,6 +619,7 @@ export async function commitImport(
        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const row of parsed.rows) {
+      if (match && !isPosition(row)) continue;
       insertRow.run(
         randomUUID(),
         importId,
