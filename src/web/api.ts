@@ -155,6 +155,17 @@ export const ImportSummarySchema = z.object({
 });
 
 export const ImportPreviewSchema = z.object({
+  enrichment: z
+    .object({
+      existing: z.number(),
+      added: z.number(),
+      enriched: z.number(),
+      unchanged: z.number(),
+      conflicts: z.number(),
+      weak: z.number(),
+      unsafe: z.number().optional(),
+    })
+    .optional(),
   id: z.string(),
   hash: z.string(),
   capabilities: z.array(z.string()),

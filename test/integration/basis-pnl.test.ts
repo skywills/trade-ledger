@@ -176,3 +176,42 @@ it("preserves basis-reconciled attribution through persisted full rebuilds and d
     await t.dispose();
   }
 });
+
+it("keeps the same owner of a rounding remainder when provisional IDs become durable", async () => {
+  const { store, dispose } = await createTestStore();
+  try {
+    const ledger: LedgerSnapshot = {
+      id: "ledger",
+      inputHash: "input",
+      lots: [],
+      issues: [],
+      conflicts: 0,
+      executions: [
+        {
+          ...execution("a", put, "1", "-10", 1, "open"),
+          basis: "10",
+          brokerPnl: "0",
+        },
+        {
+          ...execution("b", put, "1", "-20", 1, "open"),
+          basis: "20",
+          brokerPnl: "0",
+        },
+        {
+          ...execution("sale", put, "-2", "50", 2, "close"),
+          basis: "-30",
+          brokerPnl: "20.000001",
+        },
+      ],
+    };
+    const shares = async () =>
+      (await computeProjection(store, ledger, 0)).allocations
+        .filter((a) => a.role === "close")
+        .sort((a, b) => a.strategyId.localeCompare(b.strategyId));
+    const first = await shares();
+    expect(first).toHaveLength(2);
+    expect(first).toEqual(await shares());
+  } finally {
+    await dispose();
+  }
+});

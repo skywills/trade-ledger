@@ -39,6 +39,30 @@ export function isStatementOfFunds(fields: Record<string, string>): boolean {
   );
 }
 
+// A trade export can also carry ReportDate and Quantity. Never consume a
+// trade or a corporate action as a holdings snapshot.
+export function isPositionStatement(fields: Record<string, string>) {
+  return (
+    "ReportDate" in fields &&
+    ("Position" in fields || "Quantity" in fields) &&
+    "AssetClass" in fields &&
+    ("Conid" in fields || "Symbol" in fields) &&
+    ![
+      "TradeID",
+      "IBExecID",
+      "TradeDate",
+      "TradePrice",
+      "Open/CloseIndicator",
+      "ActionID",
+      "ActionDescription",
+      "CorporateActionID",
+      "TransactionType",
+      "ActivityCode",
+    ].some((key) => key in fields) &&
+    fields.LevelOfDetail?.trim().toUpperCase() !== "EXECUTION"
+  );
+}
+
 export function isNavStatement(fields: Record<string, string>) {
   return (
     "FromDate" in fields &&
@@ -52,7 +76,8 @@ export function classifyFields(fields: Record<string, string>): Classification {
   // A funds row may carry the same TradeID as a trade. It is supporting cash
   // evidence, never a second execution, irrespective of LevelOfDetail.
   if (isStatementOfFunds(fields)) return { kind: "cash", quarantineCode: null };
-  if (isNavStatement(fields)) return { kind: "summary", quarantineCode: null };
+  if (isNavStatement(fields) || isPositionStatement(fields))
+    return { kind: "summary", quarantineCode: null };
   const levelOfDetail = (fields["LevelOfDetail"] ?? "").trim().toUpperCase();
   if (levelOfDetail !== "") {
     const kind = LEVEL_OF_DETAIL_KINDS[levelOfDetail];

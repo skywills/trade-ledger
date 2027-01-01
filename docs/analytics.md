@@ -48,6 +48,57 @@ Unexplained change equals closing NAV minus opening NAV, net deposits and withdr
 
 Identical parsed rows are shown once. Intersecting dates for an account and model are flagged and never added together. Rows with mismatched column counts, invalid accounts, dates or balances are excluded from calculations. Expand the invalid row count to inspect the source records. Rebuild after changing imports or exclusions. No live access or broker credentials are needed.
 
+## Historical enrichment and overlapping exports
+
+The journal reconstructs positions and P&L from transactions. Continue using your usual Trades export. Add Conid to that section for future fills. No recurring Open Positions export is required.
+
+For existing trades with missing Conids, use the following one-time procedure when the broker still offers the original period.
+
+1. Keep the original files and journal. For each period, export Trades again with the same filters, order and fields plus Conid. A Trades-only file is sufficient. Avoid repeating cash and lot sections in partial exports.
+2. In Imports, choose **Preview files**. Check one historical file at a time. For a pure metadata update, expect zero new executions and zero identity conflicts. The count of filled IDs includes other executions of the same unambiguous contract. A batch estimates each file against the already committed journal.
+3. If the preview finds unexpected new trades or conflicts, check the account, dates, trade IDs and financial fields. An overlapping file with conflicting broker evidence can fail the rebuild. A missing ID never resolves a disagreement between two reported IDs.
+4. Confirm the import. The full rebuild reads retained source records and decisions. Check quantities, cash, P&L and trade links in the import receipt and dashboard. The original CSVs stay intact.
+
+The resolver matches by account and TradeID or an unambiguous IBExecID. For fills missing both identifiers, enrichment requires an exact ordered replay of the entire execution section with a unique original lacking Conids and broker-identified rows anchoring each account. Exact repeated cash and lot sections in that replay contribute once. Detected unanchored overlaps with differing contract IDs require review. Identical file uploads remain idempotent. A full rebuild after an import exclusion recalculates the available evidence.
+
+If past exports are unavailable, leave missing IDs unknown. Existing trade history still works. An optional position statement can supply supporting contract evidence for current holdings. It cannot reconstruct a past portfolio.
+
+## IBKR position reconciliation
+
+This optional check is useful if the journal and broker appear to disagree. Compare the same account and cutoff. For example, a journal showing two short contracts and a statement showing one might indicate a missing buyback. A buyback after the statement date would also explain that difference. Report dates matter even when two files are downloaded together.
+
+In **Imports**, preview a Flex CSV. The preview shows whether it detected any Open Positions or Change in NAV rows. A section header on its own supplies no balances. For a comparison, include a complete account-level [Open Positions summary](https://ibkrguides.com/reportingreference/reportguide/open%20positionsfq.htm) for the same cutoff as the journal. For example, a synthetic statement could contain these rows.
+
+```csv
+ClientAccountID,ReportDate,CurrencyPrimary,AssetClass,Symbol,Conid,Quantity,LevelOfDetail
+SIM-S,20260930,USD,STK,ABC,123,100,SUMMARY
+SIM-S,20260930,USD,OPT,TEST 100P,771001,-1,SUMMARY
+```
+
+Use signed quantities. The importer also accepts `Position` for `Quantity`. Include Conid on trades and holdings whenever possible. If either side lacks it, stocks require an exact symbol match. Options require matching symbol, underlying symbol, expiry, strike, put/call and multiplier. A seven-column statement with a Conid can also identify an exact OCC symbol when the ledger supplies one complete, consistent contract. Statement-based ID inference requires a unique ID, agreement on quantity and unambiguous openings since the last flat trading day. Earlier closed round trips keep their own evidence. The inference is recalculated at rebuild and can expire after later trades. Statement quantities never become journal fills. Conflicting Conids stay separate. For other asset classes both sides need Conid. Model-level rows, lots, malformed amounts and ambiguous contract identities require review.
+
+After committing, run a full rebuild. Open **Dashboard → Open Positions → IBKR position reconciliation**. Choose a statement by date, account, currency and import. Only the dashboard account filter carries over. Each comparison covers one currency present in that statement. A missing section or currency cannot establish zero positions. The comparison uses current net quantities. Later journal trades in the account block comparison with older statements. A last trade date alone cannot establish complete history.
+
+- **Matched** and **Quantity mismatch** compare one journal contract with one statement row. Difference equals journal quantity minus IBKR quantity.
+- **Journal only** and **Statement only** identify one-sided evidence. A dash means no comparable value. Check missing exports, exclusions and contract identifiers first.
+- **Ambiguous** includes repeated rows and multiple possible matches. No quantities are added across snapshots.
+- Use **Show differences only**, then follow the source row and trade links. Check excluded rows and unresolved quantities before drawing conclusions. The comparison makes no changes to holdings.
+
+## Performance attribution
+
+Open **Dashboard → Insights → Performance attribution**. Choose a dimension and select a close count to see the underlying strategies or lifecycles. The selected unit, close-date range, account, currency, P&L basis and trade filters carry through. Each closed unit appears once per dimension. Sum the known results within one view to reconcile with the dashboard. Missing P&L stays outside the average and win rate.
+
+| View | How to read it |
+| --- | --- |
+| Underlying and strategy type | A multi-underlying unit stays together. Lifecycles use their opening strategy type. |
+| Entry DTE | Each opening option fill uses its own expiry. Multiple bands, unknown dates and units without option entries stay separate. |
+| Holding period | Days between opening and close. Both day-based views use same day, 1–7, 8–30, 31–90 and 91+ calendar days. |
+| Setup | Compare net totals for setups with at least two known outcomes. The ranking requires two qualifying setups. A lifecycle with several setups counts once in Multiple setups. |
+| Assignment and roll | Groups use assigned fills and participation on either side of a recorded roll. The results describe the whole closed unit. They cannot establish how a different decision would have performed. |
+| Closing month | The full outcome falls in the month the unit closed. |
+
+The premium summary reuses the [seller premium calculations](#seller-returns-and-coverage). It covers eligible completed components, which can have different dates and counts from closed lifecycles. Adding it to net P&L would double count cash flows.
+
 ## Portfolio exposure
 
 Go to **Dashboard → Open Positions**. The expiry and risk board shows per-contract breakevens, outstanding opening cash and weekly totals. The portfolio panel reuses those quantities and opening amounts. It covers every holding in the selected account and currency, even when a symbol, asset class or underlying filter narrows the contracts table. The API returns one exposure summary per option currency in `GET /api/positions/board`.

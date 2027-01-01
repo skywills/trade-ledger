@@ -79,10 +79,10 @@ export async function computeProjection(
     anchors.set(key, { account, openingKeys: [...keys] });
     return key;
   };
-  const provisional = groupStrategies(ledger, decisions, resolveId);
+  let provisional = groupStrategies(ledger, decisions, resolveId);
   // Only presentation merges change the origin grouping inputs. Reuse the
   // pure result otherwise; remapping/accounting create separate projections.
-  const origins = decisions.some((d) => d.kind === "group_merge")
+  let origins = decisions.some((d) => d.kind === "group_merge")
     ? groupStrategies(
         ledger,
         decisions.filter((d) => d.kind !== "group_merge"),
@@ -92,6 +92,28 @@ export async function computeProjection(
   const remap = new Map<Id, Id>();
   for (const [key, anchor] of anchors) {
     remap.set(key, await strategyId(store, anchor));
+  }
+  // A shared execution can allocate a rounding remainder by strategy ID
+  // during grouping, before accounting. Repeat that pass with the final
+  // IDs so an unchanged rebuild cannot move the remainder to another trade.
+  const seen = new Set<string>();
+  if (
+    remap.size &&
+    origins.allocations.some((a) => {
+      if (seen.has(a.executionKey)) return true;
+      seen.add(a.executionKey);
+      return false;
+    })
+  ) {
+    const merged = origins !== provisional;
+    provisional = groupStrategies(ledger, decisions, resolveId);
+    origins = merged
+      ? groupStrategies(
+          ledger,
+          decisions.filter((d) => d.kind !== "group_merge"),
+          resolveId,
+        )
+      : provisional;
   }
   // Presentation merges may remove self-links; retain original event evidence.
   const originProjection = remapStrategyIds(origins, remap);

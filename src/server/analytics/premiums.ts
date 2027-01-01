@@ -11,7 +11,7 @@ import { expiryWeekStart } from "./position-board.js";
 import type { AnalyticsScope } from "./scope.js";
 
 type Components = ReturnType<typeof premiumComponents>;
-function retention(rows: Components["completed"]) {
+export function retention(rows: Components["completed"]) {
   const credit = sum(rows.map((r) => r.credit)),
     kept = sum(rows.map((r) => r.kept));
   return {

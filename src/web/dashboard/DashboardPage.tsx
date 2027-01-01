@@ -29,6 +29,7 @@ import {
   readDashboardQuery,
 } from "./query.js";
 import { Reports } from "./Reports.js";
+import { StatementChecks } from "./StatementChecks.js";
 import "./dashboard.css";
 
 function FilterControls({
@@ -384,6 +385,7 @@ export function DashboardPage({
               ) : openPositions ? (
                 openQuery?.success ? (
                   <>
+                    <StatementChecks data={data} />
                     <PositionBoard
                       query={{
                         account: openQuery.data.account,

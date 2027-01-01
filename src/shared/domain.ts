@@ -37,6 +37,8 @@ export interface Instrument {
   symbol: string;
   underlying: string | null;
   conid: string | null;
+  /** Snapshot-only comparison evidence. Never use to group historical trades. */
+  statementConid?: string;
   expiry: string | null;
   strike: DecimalText | null;
   putCall: "P" | "C" | null;

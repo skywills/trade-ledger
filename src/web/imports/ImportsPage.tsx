@@ -591,6 +591,53 @@ function ImportForm({ listPage }: { listPage: number }) {
                   {preview.counts.quarantined} quarantined
                 </span>
               </p>
+              {preview.enrichment && (
+                <section aria-label="Execution impact">
+                  <strong>Estimated change from this file</strong>
+                  <p>
+                    {preview.enrichment.existing} existing executions ·{" "}
+                    {preview.enrichment.added} new executions ·{" "}
+                    {preview.enrichment.enriched} missing Conid
+                    {preview.enrichment.enriched === 1 ? "" : "s"} filled ·{" "}
+                    {preview.enrichment.unchanged} existing executions without a
+                    new Conid · {preview.enrichment.conflicts} identity
+                    conflicts
+                  </p>
+                  {preview.enrichment.conflicts > 0 && (
+                    <p role="alert">
+                      {preview.enrichment.unsafe
+                        ? "This export would change a retained trade ID or split one historical contract across multiple Conids. Keep the original broker ID columns and check the contract IDs."
+                        : preview.enrichment.weak > 0
+                          ? "Some overlapping fills have no reliable broker ID. Export the complete original trade period in the same order with only Conid added, or import Open Positions separately."
+                          : "Conflicting broker identifiers or financial details require review. Check the source trades before importing. The rebuild may fail."}
+                    </p>
+                  )}
+                  {previews.length > 1 && (
+                    <p>
+                      Each estimate compares one file with the committed
+                      journal. Overlapping files can affect each other.
+                    </p>
+                  )}
+                </section>
+              )}
+              <p className="muted field-help">
+                Optional statements · Open Positions{" "}
+                {preview.capabilities.includes("section:OpenPositions")
+                  ? "present"
+                  : "absent"}{" "}
+                · Change in NAV{" "}
+                {preview.capabilities.includes("section:ChangeInNAV")
+                  ? "present"
+                  : "absent"}
+              </p>
+              {preview.capabilities.includes("section:OpenPositions") && (
+                <p className="muted field-help">
+                  Positions supply comparison IDs only. They cannot change
+                  historical trade grouping. Compare only when your trade
+                  history covers the same report date. Historical Conid updates
+                  can use Trades alone.
+                </p>
+              )}
               {preview.counts.quarantined > 0 && (
                 <p className="muted field-help">
                   Quarantined rows are lines the importer could not recognise as

@@ -49,6 +49,17 @@ Filters are preserved in the URL. CSV exports cover the full selected scope rath
 - **Roll chains**: same-order rolls and manual roll links, shown on strategy and lifecycle pages and summarised in Insights. Combined trades show the original roll steps with links to the surviving trade.
 - **Import digest**: after an import, what changed, new review issues, possible spreads and upcoming expiries. No AI model is used.
 
+## Updating historical contract IDs
+
+Keep importing Trades on your usual schedule. Adding **Conid** to Trades helps identify contracts on future fills. To fill missing IDs on old executions, preview a re-export of the original period with only Conid added. Inspect the estimated new executions, missing IDs filled and conflicts before confirming. A new reporting period alone cannot identify every closed historical contract. Keep the original imports. No database reset or daily position snapshot is required.
+
+See [historical enrichment and overlapping exports](docs/analytics.md#historical-enrichment-and-overlapping-exports) for exports without trade IDs and checks on changed records. Run a full rebuild in Maintenance after upgrading to use the new normalization rules.
+
+## Comparing positions and results
+
+- In **Dashboard → Open Positions**, expand [IBKR position reconciliation](docs/analytics.md#ibkr-position-reconciliation) to compare current journal quantities with an imported Flex Open Positions summary. Inspect differences by account, report date and currency without changing holdings.
+- In **Dashboard → Insights**, expand [Performance attribution](docs/analytics.md#performance-attribution) to see which underlyings, strategies, setups, entry and holding periods, assignments, rolls and closing months contributed to P&L. Select a close count to inspect the trades.
+
 ## Weekly workflow and account statements
 
 Under **Dashboard → Reports**, open [Weekly exception review](docs/analytics.md#weekly-exception-review) to compare outstanding issues, check entries against a playbook and save a dated snapshot. Expand **Saved reviews → Frozen weekly review** to inspect the original results.

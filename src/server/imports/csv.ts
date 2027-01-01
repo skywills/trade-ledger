@@ -6,7 +6,11 @@ import type {
   RawRow,
   SourceRef,
 } from "../../shared/domain.js";
-import { classifyFields, isNavStatement } from "./classification.js";
+import {
+  classifyFields,
+  isNavStatement,
+  isPositionStatement,
+} from "./classification.js";
 import {
   buildFieldMap,
   canonicalizeHeader,
@@ -146,14 +150,19 @@ export function parseFlex(
       rowIssues.push(issue);
       issues.push(issue);
     }
+    const section =
+      kind === "cash"
+        ? "StatementOfFunds"
+        : isNavStatement(fields)
+          ? "ChangeInNAV"
+          : isPositionStatement(fields)
+            ? "OpenPositions"
+            : null;
+    if (section === "ChangeInNAV" || section === "OpenPositions")
+      capabilities.add(`section:${section}`);
     rows.push({
       rowNumber,
-      section:
-        kind === "cash"
-          ? "StatementOfFunds"
-          : isNavStatement(fields)
-            ? "ChangeInNAV"
-            : null,
+      section,
       fields,
       kind,
       issues: rowIssues,

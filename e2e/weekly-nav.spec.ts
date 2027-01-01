@@ -8,7 +8,7 @@ async function importStatement(
   csv: Uint8Array,
 ) {
   const headers = { Origin: origin };
-  const response = await request.post("/api/imports/preview", {
+  const response = await request.post("/api/imports/preview?timezone=UTC", {
     headers,
     multipart: {
       file: {
@@ -155,4 +155,51 @@ test("weekly notes survive same-week changes and stay separate across weeks", as
   await day.fill("2026-09-03");
   await preview.click();
   await expect(notes).toHaveValue("Monday draft");
+});
+
+test("compares a broker position and drills into attributed strategy P&L", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const trades = buildExecutionTable([
+    optionLeg("short"),
+    optionLeg("cover", {
+      "Notes/Codes": "C",
+      Quantity: "1",
+      NetCash: "-50",
+      FifoPnlRealized: "149",
+      TradeDate: "2026-09-10",
+      DateTime: "2026-09-10 13:00:00",
+    }),
+    optionLeg("open", { Strike: "90" }),
+  ]);
+  await importStatement(
+    request,
+    baseURL,
+    Buffer.from(
+      Buffer.from(trades).toString().trimEnd() +
+        "\nClientAccountID,ReportDate,CurrencyPrimary,AssetClass,Symbol,Conid,Position,LevelOfDetail\nSIM-S,20260910,USD,OPT,TEST 90P,77901,-2,SUMMARY\n",
+    ),
+  );
+  await page.goto("/dashboard/open-positions?currency=USD");
+  await page.getByText("IBKR position reconciliation", { exact: true }).click();
+  const table = page.getByRole("table", { name: "Position comparison" });
+  await expect(table).toContainText("Quantity mismatch");
+  await expect(table.getByRole("link", { name: "Row 6" })).toHaveAttribute(
+    "href",
+    /imports\?import=.*&row=6/,
+  );
+  await page.goto("/dashboard/insights?preset=all&currency=USD&unit=strategy");
+  await page.getByText("Performance attribution", { exact: true }).click();
+  await page
+    .getByLabel("Group closed trades by")
+    .selectOption({ label: "Entry DTE" });
+  const attribution = page.getByRole("table", { name: "P&L contribution" });
+  await expect(attribution).toContainText("91+ days");
+  await expect(attribution).toContainText("149.00");
+  await attribution.getByRole("button", { name: "1 close" }).click();
+  await expect(
+    page.getByRole("region", { name: "Contributing trades" }).getByRole("link"),
+  ).toHaveAttribute("href", /strategies\/.*expectedBuildId=/);
 });

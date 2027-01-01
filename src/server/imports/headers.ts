@@ -42,6 +42,8 @@ export const CANONICAL_FIELDS = [
   "Amount",
   "TransactionID",
   "TradeQuantity",
+  "ReportDate",
+  "Position",
   "FromDate",
   "ToDate",
   "StartingValue",
@@ -56,6 +58,11 @@ export type CanonicalField = (typeof CANONICAL_FIELDS)[number];
 const CANONICAL_FIELD_SET: ReadonlySet<string> = new Set(CANONICAL_FIELDS);
 
 export const HEADER_ALIASES: Readonly<Record<string, CanonicalField>> = {
+  "Report Date": "ReportDate",
+  "Asset Class": "AssetClass",
+  "Underlying Symbol": "UnderlyingSymbol",
+  "Level of Detail": "LevelOfDetail",
+  ConID: "Conid",
   "From Date": "FromDate",
   "To Date": "ToDate",
   "Starting Value": "StartingValue",

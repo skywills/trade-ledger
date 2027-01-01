@@ -27,12 +27,15 @@ function activityDate(fields: Record<string, string>): string | null {
 
 /**
  * Summarizes the scope of a parsed file for the import preview. Only
- * executions, cash and dated NAV statements count. Lots, other summaries and
+ * executions, cash and dated broker statements count. Lots, other summaries and
  * quarantined rows are excluded so a stray value cannot widen the range.
  */
 export function summarizeImportScope(rows: readonly RawRow[]): ImportScope {
   const activityRows = rows.filter(
-    (row) => ACTIVITY_KINDS.has(row.kind) || row.section === "ChangeInNAV",
+    (row) =>
+      ACTIVITY_KINDS.has(row.kind) ||
+      row.section === "ChangeInNAV" ||
+      row.section === "OpenPositions",
   );
   const accounts = [
     ...new Set(
@@ -45,7 +48,9 @@ export function summarizeImportScope(rows: readonly RawRow[]): ImportScope {
     .flatMap((row) =>
       row.section === "ChangeInNAV"
         ? [normalizeDate(row.fields.FromDate), normalizeDate(row.fields.ToDate)]
-        : [activityDate(row.fields)],
+        : row.section === "OpenPositions"
+          ? [normalizeDate(row.fields.ReportDate)]
+          : [activityDate(row.fields)],
     )
     .filter((date): date is string => date !== null)
     .sort();

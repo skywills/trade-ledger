@@ -101,7 +101,7 @@ export function manifestHash(
 ): string {
   const manifest = {
     // Changes to derived ledger evidence require a full rebuild of retained imports.
-    normalizationRevision: "contract-lifecycle-v8-cash-ledger",
+    normalizationRevision: "contract-lifecycle-v9-conid-enrichment",
     parserVersion,
     decisionWatermark,
     imports: [...imports]

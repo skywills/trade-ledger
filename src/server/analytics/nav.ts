@@ -1,25 +1,11 @@
-import { z } from "zod";
-import { AppError } from "../../shared/errors.js";
 import { NavReport } from "../../shared/nav.js";
 import { normalizeDate } from "../../shared/timestamps.js";
-import { readActiveBuild } from "../builds/read-model.js";
-import {
-  excludedImportIds,
-  retainedNormalizationInputsChanged,
-} from "../builds/snapshot.js";
-import { decisionWatermark, readDecisions } from "../decisions/read.js";
-import { LEDGER_PARSER_VERSION } from "../ledger/normalize.js";
+import { amount } from "../imports/position-statement.js";
 import type { Store } from "../storage/database.js";
-import { checkBuild } from "./details.js";
 import { Money } from "./performance.js";
+import { readStatements, type Source } from "./statement-source.js";
 
 type Row = NavReport["rows"][number];
-type Source = {
-  importId: string;
-  rowNumber: number;
-  json: string;
-  malformed: number;
-};
 const components = new Set([
   "marktomarket",
   "mtm",
@@ -52,12 +38,6 @@ const components = new Set([
   "other",
 ]);
 const key = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
-function amount(raw?: string) {
-  const value = raw?.trim();
-  if (!value || !/^[-+]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(value))
-    return null;
-  return new Money(value.replaceAll(",", "")).toFixed();
-}
 function statement({ json, importId, rowNumber }: Source): Row | null {
   const fields = JSON.parse(json) as Record<string, string>;
   const account = fields.ClientAccountID?.trim();
@@ -117,52 +97,12 @@ function statement({ json, importId, rowNumber }: Source): Row | null {
   };
 }
 export function navReport(store: Store, raw: unknown): NavReport {
-  const parsed = z
-    .object({
-      expectedBuildId: z.string().min(1),
-      account: z.string().min(1).optional(),
-    })
-    .strict()
-    .safeParse(raw);
-  if (!parsed.success)
-    throw new AppError(
-      "INVALID_INPUT",
-      "Supply the expected build and optional account.",
-      400,
-    );
-  return store.db.transaction(() => {
-    const build = readActiveBuild(store.db);
-    checkBuild({ buildId: build?.id ?? null }, parsed.data.expectedBuildId);
-    if (
-      !build ||
-      retainedNormalizationInputsChanged(
-        store,
-        build.ledger_build_id,
-        decisionWatermark(store),
-        LEDGER_PARSER_VERSION,
-      )
-    )
-      throw new AppError(
-        "STALE_INPUT",
-        "Rebuild after import changes to see account statements.",
-        409,
-      );
-    const excluded = excludedImportIds(
-      readDecisions(store, build.decision_watermark),
-    );
-    const sources = store.db
-      .prepare(
-        `SELECT r.import_id AS importId,r.row_number AS rowNumber,r.raw_fields_json AS json,
-          EXISTS(SELECT 1 FROM json_each(r.parse_errors_json) AS err WHERE json_extract(err.value,'$.code')='column_count_mismatch') AS malformed
-          FROM import_rows r JOIN imports i ON i.id=r.import_id WHERE i.status='committed' AND r.section='ChangeInNAV' AND r.row_kind='summary' ORDER BY r.import_id,r.row_number`,
-      )
-      .all() as Source[];
+  return readStatements(store, raw, "ChangeInNAV", (sources, account) => {
     const rows: Row[] = [];
     const rejected: NavReport["rejected"] = [];
     let duplicates = 0;
     const seen = new Set<string>();
     for (const src of sources) {
-      if (excluded.has(src.importId)) continue;
       const row = src.malformed ? null : statement(src);
       if (!row) {
         rejected.push({
@@ -174,7 +114,7 @@ export function navReport(store: Store, raw: unknown): NavReport {
         });
         continue;
       }
-      if (parsed.data.account && row.account !== parsed.data.account) continue;
+      if (account && row.account !== account) continue;
       const id = JSON.stringify({
         ...row,
         importId: undefined,
@@ -204,5 +144,5 @@ export function navReport(store: Store, raw: unknown): NavReport {
       duplicates,
       rows,
     });
-  })();
+  });
 }

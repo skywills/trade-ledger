@@ -114,3 +114,37 @@ test("an import past the first page retains its filename, row issues, and return
   await page.getByRole("link", { name: "← Imports" }).click();
   await expect(page.getByText("Page 2 of 2")).toBeVisible();
 });
+
+test("previews historical Conid enrichment before committing the second file", async ({
+  page,
+}) => {
+  const header =
+    "ClientAccountID,AssetClass,Symbol,CurrencyPrimary,DateTime,Quantity,NetCash,TradeID,LevelOfDetail";
+  const row = "SIM,STK,TEST,USD,2026-09-03 10:00:00,1,-10,T1,EXECUTION";
+  await page.goto("/imports");
+  const upload = async (suffix: string, conid: string) =>
+    page
+      .getByLabel("CSV files")
+      .setInputFiles({
+        name: `trade${suffix}.csv`,
+        mimeType: "text/csv",
+        buffer: Buffer.from(header + suffix + "\n" + row + conid),
+      });
+  await upload("", "");
+  await page.getByRole("button", { name: "Confirm import" }).click();
+  await expect(page.getByTestId("import-result")).toContainText(
+    "Build complete",
+  );
+  await upload(",Conid", ",123");
+  await page.getByRole("button", { name: "Preview files" }).click();
+  await expect(page.getByTestId("import-preview")).toContainText(
+    "1 missing Conid filled",
+  );
+  await expect(page.getByTestId("import-preview")).toContainText(
+    "0 new executions",
+  );
+  await page.getByRole("button", { name: "Confirm import" }).click();
+  await expect(page.getByTestId("import-result")).toContainText(
+    "Build complete",
+  );
+});

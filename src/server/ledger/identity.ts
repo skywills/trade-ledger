@@ -5,6 +5,9 @@ export interface Candidate {
   source: SourceRef;
   importRowId: Id;
   execution: Execution;
+  /** Original source for an exact, anchored trade-section replay. */
+  replayOf?: SourceRef;
+  malformed?: boolean;
 }
 
 /**
@@ -56,7 +59,7 @@ function tradeKey(account: string, tradeId: string): string {
   return `txn:${account}:trade:${tradeId}`;
 }
 
-function execKey(account: string, execId: string): string {
+export function execKey(account: string, execId: string): string {
   return `txn:${account}:exec:${execId}`;
 }
 
@@ -129,7 +132,7 @@ function payloadFingerprint(execution: Execution): string {
     decimalKey(execution.commission),
     instrument.assetClass,
     instrument.symbol,
-    instrument.conid,
+    // Missing Conids are fillable. Check all reported IDs as a set below.
     instrument.expiry,
     decimalKey(instrument.strike),
     instrument.putCall,
@@ -159,6 +162,16 @@ function fillMissing(executions: readonly Execution[]): Execution {
       ] ?? null,
     ]),
   );
+  const legacy = executions.find((e) => !e.instrument.conid);
+  const reported = executions.find((e) => e.instrument.conid);
+  if (legacy && reported) {
+    // Preserve the original contract key and economic payload. Enrichment
+    // supplies metadata, never a new execution or a replacement cost basis.
+    return {
+      ...fillMissing(executions.filter((e) => !e.instrument.conid)),
+      instrument: { ...legacy.instrument, conid: reported.instrument.conid },
+    };
+  }
   return { ...first, ...filled };
 }
 
@@ -309,11 +322,10 @@ export function resolveIdentities(
             : execKey(account, execId);
       }
     } else {
-      const bound = boundTargets.get(refKey(candidate.source));
+      const source = candidate.replayOf ?? candidate.source;
+      const bound = boundTargets.get(refKey(source));
       key =
-        bound !== undefined
-          ? bindingKey(account, bound)
-          : sourceKey(candidate.source);
+        bound !== undefined ? bindingKey(account, bound) : sourceKey(source);
     }
 
     const group = groups.get(key);
@@ -363,7 +375,36 @@ export function resolveIdentities(
       }
     }
 
-    const conflicted = fingerprints.size > 1 || idConflict;
+    const ids = new Set(
+      group.items.map((c) => c.execution.instrument.conid).filter(Boolean),
+    );
+    const enriching =
+      ids.size === 1 && group.items.some((c) => !c.execution.instrument.conid);
+    const economicConflict =
+      enriching &&
+      (group.items.some((c) => c.malformed) ||
+        new Set(
+          group.items.map(({ execution: e }) =>
+            JSON.stringify([decimalKey(e.netCash), e.action, e.event]),
+          ),
+        ).size > 1 ||
+        (["taxes", "proceeds", "brokerPnl", "basis"] as const).some(
+          (field) =>
+            new Set(
+              group.items.flatMap(({ execution: e }) =>
+                e[field] === null ? [] : [decimalKey(e[field])],
+              ),
+            ).size > 1,
+        ) ||
+        new Set(
+          group.items.flatMap(({ execution: e }) =>
+            e.instrument.multiplier === null
+              ? []
+              : [decimalKey(e.instrument.multiplier)],
+          ),
+        ).size > 1);
+    const conflicted =
+      fingerprints.size > 1 || idConflict || ids.size > 1 || economicConflict;
     if (conflicted) {
       issues.push({
         key: emptyIssueKey("identity_conflict", key),

@@ -6,6 +6,7 @@ import { AppError } from "../../shared/errors.js";
 import type { Quality } from "../../shared/insights.js";
 import { importDigest } from "../analytics/digest.js";
 import { navReport } from "../analytics/nav.js";
+import { positionCheck } from "../analytics/position-check.js";
 import { journalQuality } from "../analytics/quality.js";
 import { listReviews, readReview, saveReview } from "../analytics/reviews.js";
 import { readAnalyticsSnapshot } from "../analytics/snapshot.js";
@@ -52,6 +53,7 @@ export function registerInsightRoutes(app: FastifyInstance, store: Store) {
     importDigest(store, parseDigestQuery(req.query)),
   );
   app.get("/api/insights/nav", (req) => navReport(store, req.query));
+  app.get("/api/insights/positions", (req) => positionCheck(store, req.query));
   app.post("/api/insights/weekly", (req) => weeklyReview(store, req.body));
   app.get("/api/insights/reviews", async (req) =>
     listReviews(store, parsePageParams(req.query)),

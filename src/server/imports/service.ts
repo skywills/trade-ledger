@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Id, Issue, ParsedImport, RawRow } from "../../shared/domain.js";
 import { AppError } from "../../shared/errors.js";
+import { decisionWatermark } from "../decisions/read.js";
+import { previewEnrichment } from "../ledger/normalize.js";
 import { type Store, write } from "../storage/database.js";
 import { DEFAULT_FLEX_LIMIT_BYTES, parseFlex } from "./csv.js";
 import {
@@ -36,12 +38,13 @@ export interface ImportPreviewCounts {
 }
 
 export interface ImportPreview {
+  enrichment?: ReturnType<typeof previewEnrichment>;
   id: Id;
   hash: string;
   capabilities: string[];
   counts: ImportPreviewCounts;
   issues: Issue[];
-  /** False only when parsing found file-level fatal errors; row quarantines never block a commit. */
+  /** False for fatal file errors or unsafe overlaps without broker identifiers. */
   committable: boolean;
   /** Distinct account ids on the file's executions and cash rows, sorted. */
   accounts: string[];
@@ -191,7 +194,18 @@ export interface RecoveryOptions {
   now?: () => Date;
 }
 
+function enrichmentBaseline(store: Store) {
+  return JSON.stringify([
+    decisionWatermark(store),
+    store.db
+      .prepare("SELECT COUNT(*) FROM imports WHERE status='committed'")
+      .pluck()
+      .get(),
+  ]);
+}
 interface PreviewMeta {
+  enrichmentBaseline?: string;
+  enrichment?: ReturnType<typeof previewEnrichment>;
   capabilities: string[];
   counts: ImportPreviewCounts;
   issues: Issue[];
@@ -320,6 +334,7 @@ export function readPreviewSummary(
     preview: {
       id: record.id,
       hash: record.sha256,
+      ...(meta.enrichment ? { enrichment: meta.enrichment } : {}),
       capabilities: meta.capabilities,
       counts: meta.counts,
       issues: meta.issues,
@@ -397,17 +412,30 @@ export async function previewImport(
   const now = (options.now ?? defaultNow)();
   await sweepExpiredPreviews(store, now);
 
+  const enrichment = previewEnrichment(
+    store,
+    parsed,
+    previewId,
+    input.timezone,
+  );
   const meta: PreviewMeta = {
+    ...(enrichment
+      ? { enrichment, enrichmentBaseline: enrichmentBaseline(store) }
+      : {}),
     capabilities: parsed.capabilities,
     counts: countRows(parsed),
     issues: parsed.issues.map((issue) => qualifyIssue(issue, previewId)),
-    committable: !parsed.issues.some(hasFileLevelSource),
+    committable:
+      !enrichment?.weak &&
+      !enrichment?.unsafe &&
+      !parsed.issues.some(hasFileLevelSource),
     timezone: input.timezone,
     ...summarizeImportScope(parsed.rows),
   };
   const preview: ImportPreview = {
     id: previewId,
     hash: parsed.hash,
+    ...(enrichment ? { enrichment } : {}),
     capabilities: meta.capabilities,
     counts: meta.counts,
     issues: meta.issues,
@@ -505,6 +533,31 @@ export async function commitImport(
       importId = existing.id;
       duplicate = true;
       return;
+    }
+    // A file from another tab (or earlier in a batch) may have introduced
+    // an overlap after this preview. Recheck inside the serialized write.
+    if (
+      meta.enrichment &&
+      meta.enrichmentBaseline !== enrichmentBaseline(store)
+    ) {
+      const updated = previewEnrichment(
+        store,
+        parsed,
+        previewId,
+        meta.timezone,
+      );
+      if (
+        updated &&
+        (updated.weak ||
+          updated.unsafe ||
+          updated.conflicts > meta.enrichment.conflicts)
+      ) {
+        throw new AppError(
+          "IMPORT_PREVIEW_STALE",
+          "Other imports changed the matching trades. Preview this file again before committing.",
+          409,
+        );
+      }
     }
     importId = randomUUID();
     store.db
