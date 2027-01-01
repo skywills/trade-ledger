@@ -28,11 +28,10 @@ import { resolveContractMultipliers } from "./contracts.js";
 import { enrichContracts, replayPlan, weakOverlap } from "./enrichment.js";
 import {
   type Candidate,
-  execKey,
   type IdentityBinding,
   resolveIdentities,
 } from "./identity.js";
-import { applyRevisions } from "./revisions.js";
+import { applyRevisions, type RevisionDraft } from "./revisions.js";
 import { applyCashSettlements, type CashEvidenceRow } from "./settlements.js";
 
 export const LEDGER_PARSER_VERSION = "flex-v1";
@@ -401,9 +400,7 @@ export function previewEnrichment(
 ) {
   if (
     !parsed.rows.some(
-      (r) =>
-        r.section === "OpenPositions" ||
-        (r.kind === "execution" && r.fields.Conid?.trim()),
+      (r) => r.section === "OpenPositions" || r.kind === "execution",
     )
   )
     return undefined;
@@ -427,7 +424,8 @@ export function previewEnrichment(
             null,
         ]),
     );
-  const before = active(assemble(current, zones, bindings));
+  const retained = assemble(current, zones, bindings);
+  const before = active(retained);
   if (imports.some((i) => i.sha256 === parsed.hash))
     return {
       existing: before.size,
@@ -441,7 +439,7 @@ export function previewEnrichment(
   const incoming = parsed.rows.map((r) => ({
     ...r,
     importId: id,
-    id: id + "-" + r.rowNumber,
+    id: `${id}-${r.rowNumber}`,
   }));
   const trial = assemble([...current, ...incoming], zones, bindings);
   const after = active(trial);
@@ -454,14 +452,52 @@ export function previewEnrichment(
     else unchanged++;
   }
   const contracts = new Map<string, Set<string>>();
-  let unsafe = 0;
-  for (const { state, payload: e } of trial.revisionOutcome.revisions) {
-    if (state !== "active" || !e.instrument.conid) continue;
-    const { TradeID, IBExecID } = e.brokerIds;
-    if (TradeID && IBExecID) {
-      const key = execKey(e.account, IBExecID);
-      if (before.get(key) === null && !after.has(key)) unsafe++;
+  // Anchor on retained source rows. Trading IDs and Conids can be
+  // introduced in either order. A replay must not move earlier decisions
+  // to a different logical key or separate previously matched fills.
+  const previous = new Map<string, RevisionDraft>();
+  for (const r of retained.revisionOutcome.revisions) {
+    if (r.state !== "active") continue;
+    for (const row of r.importRowIds) previous.set(row, r);
+  }
+  const moved = new Set<string>();
+  const remapped = new Map<string, Set<string>>();
+  for (const {
+    state,
+    payload: e,
+    logicalKey,
+    revisionNumber,
+    importRowIds,
+  } of trial.revisionOutcome.revisions) {
+    if (state !== "active") continue;
+    for (const row of importRowIds) {
+      const prior = previous.get(row);
+      if (!prior) continue;
+      // Explicit OrigTradeID corrections intentionally join the original chain.
+      if (revisionNumber > prior.revisionNumber) continue;
+      const old = prior.payload;
+      // A later sparse copy must not become the preferred legacy source
+      // and replace the retained contract key or its reported amounts.
+      if (
+        prior.logicalKey !== logicalKey ||
+        (old.instrument.conid &&
+          importRowIds.length > prior.importRowIds.length &&
+          (old.instrument.key !== e.instrument.key ||
+            (["brokerPnl", "proceeds", "taxes", "basis"] as const).some(
+              (field) => old[field] !== null && e[field] === null,
+            )))
+      )
+        moved.add(prior.logicalKey);
+      const contract = JSON.stringify([
+        old.account,
+        old.currency,
+        old.instrument.key,
+      ]);
+      const keys = remapped.get(contract) ?? new Set<string>();
+      keys.add(e.instrument.key);
+      remapped.set(contract, keys);
     }
+    if (!e.instrument.conid) continue;
     if (!e.instrument.key.startsWith("conid:")) {
       const key = JSON.stringify([e.account, e.currency, e.instrument.key]);
       const ids = contracts.get(key) ?? new Set<string>();
@@ -469,7 +505,10 @@ export function previewEnrichment(
       contracts.set(key, ids);
     }
   }
-  unsafe += [...contracts.values()].filter((ids) => ids.size > 1).length;
+  const unsafe =
+    moved.size +
+    [...remapped.values()].filter((keys) => keys.size > 1).length +
+    [...contracts.values()].filter((ids) => ids.size > 1).length;
   const weak = weakOverlap(trial.candidates, id).filter((i) =>
     i.sources.some((s) => s.importId === id),
   ).length;

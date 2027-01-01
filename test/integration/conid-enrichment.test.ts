@@ -440,3 +440,71 @@ it("revalidates a masked match if a second possible account appears", async () =
   ).rejects.toMatchObject({ code: "IMPORT_PREVIEW_STALE" });
   expect((await preview(history("U123XXXX"), holding)).committable).toBe(false);
 });
+
+it.each(["123", ""])(
+  "protects an existing exec-only anchor when both exports have Conid %s",
+  async (Conid) => {
+    await load([stockRow("a", { TradeID: "", Conid })]);
+    const next = await preview([stockRow("a", { Conid })]);
+    expect(next.enrichment?.unsafe).toBe(1);
+    expect(next.committable).toBe(false);
+  },
+);
+it("detects a sparse weak replay even if preview preceded the richer import", async () => {
+  const weak = stockRow("weak", {
+    IBExecID: "",
+    TradeID: "",
+    DateTime: "2026-09-03 14:00:00",
+  });
+  const sparse = { ...weak, Conid: "" };
+  const p = await preview([sparse]);
+  await load([stockRow("other"), weak]);
+  expect((await preview([sparse])).committable).toBe(false);
+  await expect(commitImport(t.store, p.id)).rejects.toMatchObject({
+    code: "IMPORT_PREVIEW_STALE",
+  });
+  expect(
+    (await preview([{ ...stockRow("other"), Conid: "" }, sparse])).committable,
+  ).toBe(false);
+});
+it("blocks a second Conid that would split an already matched open and close", async () => {
+  const before = await load([
+    stockRow("a", { Conid: "" }),
+    stockRow("b", {
+      Quantity: "-1",
+      NetCash: "11",
+      "Notes/Codes": "C",
+      DateTime: "2026-09-03 12:00:00",
+    }),
+  ]);
+  expect(before.projection.strategies[0]?.status).toBe("closed");
+  const p = await preview([
+    stockRow("c", { Conid: "456", DateTime: "2026-09-03 16:00:00" }),
+  ]);
+  expect(p.committable).toBe(false);
+  expect(p.enrichment?.unsafe).toBeGreaterThan(0);
+});
+it("refuses malformed masked positions before presenting a backfill", async () => {
+  await load(history("U1234567"));
+  expect(
+    (await preview(history("U123XXXX"), `${holding},extra`)).committable,
+  ).toBe(false);
+});
+it("prevents a sparse replay from dropping a known broker result and contract key", async () => {
+  await load([stockRow("a", { FifoPnlRealized: "25" })]);
+  const p = await preview([stockRow("a", { Conid: "", FifoPnlRealized: "" })]);
+  expect(p.committable).toBe(false);
+});
+
+it("does not use a malformed historical trade as evidence for a masked backfill", async () => {
+  const csv = `${Buffer.from(buildExecutionTable(history("U1234567")))
+    .toString()
+    .trimEnd()},extra`;
+  const p = await previewImport(t.store, {
+    filename: "bad-history.csv",
+    timezone: "UTC",
+    bytes: Buffer.from(csv),
+  });
+  await commitImport(t.store, p.id);
+  expect((await preview(history("U123XXXX"), holding)).committable).toBe(false);
+});

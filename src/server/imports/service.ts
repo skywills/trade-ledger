@@ -203,6 +203,8 @@ export interface RecoveryOptions {
 
 function enrichmentBaseline(store: Store) {
   return JSON.stringify([
+    // Recheck staged previews from versions with weaker identity guards.
+    "identity-v2",
     decisionWatermark(store),
     store.db
       .prepare("SELECT COUNT(*) FROM imports WHERE status='committed'")
@@ -571,10 +573,7 @@ export async function commitImport(
       );
     // A file from another tab (or earlier in a batch) may have introduced
     // an overlap after this preview. Recheck inside the serialized write.
-    if (
-      meta.enrichment &&
-      meta.enrichmentBaseline !== enrichmentBaseline(store)
-    ) {
+    if (!match && meta.enrichmentBaseline !== enrichmentBaseline(store)) {
       const updated = previewEnrichment(
         store,
         parsed,
@@ -585,7 +584,7 @@ export async function commitImport(
         updated &&
         (updated.weak ||
           updated.unsafe ||
-          updated.conflicts > meta.enrichment.conflicts)
+          updated.conflicts > (meta.enrichment?.conflicts ?? 0))
       ) {
         throw new AppError(
           "IMPORT_PREVIEW_STALE",

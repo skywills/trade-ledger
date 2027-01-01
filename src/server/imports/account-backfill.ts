@@ -67,12 +67,17 @@ export function positionBackfill(
   const rows = (
     store.db
       .prepare(
-        `SELECT r.import_id id,r.raw_fields_json raw FROM import_rows r JOIN imports i ON i.id=r.import_id WHERE i.status='committed' AND r.row_kind='execution' ORDER BY r.import_id,r.row_number`,
+        `SELECT r.import_id id,r.raw_fields_json raw,
+        EXISTS(SELECT 1 FROM json_each(r.parse_errors_json) e WHERE json_extract(e.value,'$.code')='column_count_mismatch') malformed FROM import_rows r JOIN imports i ON i.id=r.import_id WHERE i.status='committed' AND r.row_kind='execution' ORDER BY r.import_id,r.row_number`,
       )
-      .all() as { id: string; raw: string }[]
+      .all() as { id: string; raw: string; malformed: number }[]
   )
     .filter((r) => !excluded.has(r.id))
-    .map((r) => ({ id: r.id, fields: JSON.parse(r.raw) as Fields }));
+    .map((r) => ({
+      id: r.id,
+      malformed: r.malformed,
+      fields: JSON.parse(r.raw) as Fields,
+    }));
   const books = new Set(rows.map((r) => owner(r.fields)));
   const source = [...sources].find((s) =>
     [...books].some((t) => fits(s, t) || fits(t, s)),
@@ -94,7 +99,9 @@ export function positionBackfill(
       (r) =>
         r.kind === "quarantine" ||
         (owner(r.fields) !== "" && owner(r.fields) !== source) ||
-        r.issues.some((i) => i.severity === "error") ||
+        r.issues.some(
+          (i) => i.severity === "error" || i.code === "column_count_mismatch",
+        ) ||
         (r.section === "OpenPositions" &&
           !isPosition(r) &&
           r.kind !== "marker"),
@@ -120,7 +127,10 @@ export function positionBackfill(
     (group) =>
       group.length === keys.length &&
       group.every(
-        (r, i) => owner(r.fields) === target && signature(r.fields) === keys[i],
+        (r, i) =>
+          !r.malformed &&
+          owner(r.fields) === target &&
+          signature(r.fields) === keys[i],
       ),
   );
   return complete

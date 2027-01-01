@@ -59,7 +59,7 @@ function tradeKey(account: string, tradeId: string): string {
   return `txn:${account}:trade:${tradeId}`;
 }
 
-export function execKey(account: string, execId: string): string {
+function execKey(account: string, execId: string): string {
   return `txn:${account}:exec:${execId}`;
 }
 

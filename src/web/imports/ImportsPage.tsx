@@ -642,7 +642,7 @@ function ImportForm({ listPage }: { listPage: number }) {
                   {preview.enrichment.conflicts > 0 && (
                     <p role="alert">
                       {preview.enrichment.unsafe
-                        ? "This export would change a retained trade ID or split one historical contract across multiple Conids. Keep the original broker ID columns and check the contract IDs."
+                        ? "This export would change a saved trade or contract ID, split a contract, or drop a reported amount. Keep the original broker ID columns and check Conids and financial fields."
                         : preview.enrichment.weak > 0
                           ? "Some overlapping fills have no reliable broker ID. Export the complete original trade period in the same order with only Conid added, or import Open Positions separately."
                           : "Conflicting broker identifiers or financial details require review. Check the source trades before importing. The rebuild may fail."}
