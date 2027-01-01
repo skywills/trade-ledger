@@ -1,13 +1,15 @@
 import { PositionCheck } from "../../shared/position-check.js";
+import { normalizeDate } from "../../shared/timestamps.js";
 import { parseOccSymbol } from "../imports/normalization.js";
 import {
+  amount,
   type Contract,
   fallback,
   parsePosition,
 } from "../imports/position-statement.js";
 import type { Store } from "../storage/database.js";
 import { selectOpenPositions } from "./open-positions.js";
-import { Money } from "./performance.js";
+import { Money, sum } from "./performance.js";
 import { readAnalyticsSnapshot } from "./snapshot.js";
 import { readStatements } from "./statement-source.js";
 
@@ -133,6 +135,12 @@ export function positionCheck(store: Store, raw: unknown) {
       string,
       { statement: Statement; broker: Holding[] }
     >();
+    const invalid: {
+      importId: string;
+      account: string;
+      currency: string;
+      date: string | null;
+    }[] = [];
     const latest = new Map<string, string>();
     for (const e of snapshot.ledger?.executions ?? [])
       if (e.date > (latest.get(e.account) ?? "")) latest.set(e.account, e.date);
@@ -142,6 +150,23 @@ export function positionCheck(store: Store, raw: unknown) {
       if (!malformed && parsed.owner && account && parsed.owner !== account)
         continue;
       if (parsed.reason !== null) {
+        // Ignore deliberately excluded lot/model detail. Scope damaged
+        // summaries by every trustworthy part of the statement identity.
+        if (
+          malformed ||
+          (!f.Model?.trim() &&
+            ["", "SUMMARY"].includes(
+              f.LevelOfDetail?.trim().toUpperCase() ?? "",
+            ))
+        ) {
+          const currency = f.CurrencyPrimary?.trim().toUpperCase() ?? "";
+          invalid.push({
+            importId,
+            account: malformed ? "" : parsed.owner,
+            currency: !malformed && /^[A-Z]{3}$/.test(currency) ? currency : "",
+            date: malformed ? null : normalizeDate(f.ReportDate),
+          });
+        }
         report.rejected.push({ importId, rowNumber, reason: parsed.reason });
         continue;
       }
@@ -157,9 +182,22 @@ export function positionCheck(store: Store, raw: unknown) {
           latest: last,
           blocked: !!last && last > date,
           rows: [],
+          net: null,
+          gross: null,
+          unrealized: null,
+          incomplete: false,
+          marks: [] as Statement["marks"],
         },
         broker: [] as Holding[],
       };
+      group.statement.marks.push({
+        symbol: contract.symbol || identity(contract),
+        quantity,
+        rowNumber,
+        mark: amount(f.MarkPrice ?? f["Mark Price"]),
+        value: amount(f.PositionValue ?? f["Position Value"]),
+        unrealized: amount(f.FifoPnlUnrealized ?? f["FIFO P/L Unrealized"]),
+      });
       group.broker.push({ contract, quantity, rowNumber, strategyIds: [] });
       groups.set(key, group);
     }
@@ -170,7 +208,29 @@ export function positionCheck(store: Store, raw: unknown) {
       list.push(c.strategyId);
       ids.set(key, list);
     }
+
     for (const { statement, broker } of groups.values()) {
+      // An older statement remains valid valuation evidence even when it
+      // cannot be compared to today's open positions.
+      statement.incomplete =
+        invalid.some(
+          (r) =>
+            r.importId === statement.importId &&
+            (!r.account || r.account === statement.account) &&
+            (!r.currency || r.currency === statement.currency) &&
+            (!r.date || r.date === statement.date),
+        ) || compare(broker, []).some((r) => r.status === "Ambiguous");
+      if (!statement.incomplete) {
+        const values = statement.marks.map((m) => m.value);
+        if (values.every((v) => v !== null)) {
+          statement.net = sum(values);
+          statement.gross = sum(
+            values.map((v) => new Money(v).abs().toFixed()),
+          );
+        }
+        const gains = statement.marks.map((m) => m.unrealized);
+        if (gains.every((v) => v !== null)) statement.unrealized = sum(gains);
+      }
       if (!statement.blocked) {
         const journal = selection.items
           .filter(

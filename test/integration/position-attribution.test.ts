@@ -1,5 +1,9 @@
 import Fastify from "fastify";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { performanceAttribution } from "../../src/server/analytics/attribution.js";
+import { parseAnalyticsQuery } from "../../src/server/analytics/query.js";
+import { resolveScope } from "../../src/server/analytics/scope.js";
+import { readAnalyticsSnapshot } from "../../src/server/analytics/snapshot.js";
 import { registerAnalyticsRoutes } from "../../src/server/http/routes-analytics.js";
 import { registerInsightRoutes } from "../../src/server/http/routes-insights.js";
 import {
@@ -111,8 +115,9 @@ it.each(["strategy", "lifecycle"])(
   "attributes each %s once across views, respecting scope and basis",
   async (unit) => {
     const id = await importAndBuild(t.store, [
-      optionLeg("short"),
+      optionLeg("short", { IBCommission: "-1" }),
       optionLeg("cover", {
+        IBCommission: "-0.5",
         "Notes/Codes": "C",
         Quantity: "1",
         NetCash: "-50",
@@ -127,7 +132,20 @@ it.each(["strategy", "lifecycle"])(
     expect(res.statusCode).toBe(200);
     const report = res.json();
     expect(report.premium).toMatchObject({ credit: "200", kept: "150" });
-    expect(report.groups).toHaveLength(7);
+    expect(report.quality).toMatchObject({
+      fills: 2,
+      commission: "-1.5",
+      taxes: null,
+      commissionKnown: 2,
+      days: 7,
+      perDay: "21.285714285714",
+      exits: [{ label: "Bought back before expiry", trades: 1, pct: "75" }],
+    });
+    expect(report.groups.pop()).toEqual({
+      dimension: "Recurring mistakes",
+      rows: [],
+    });
+    expect(report.groups).toHaveLength(8);
     expect(report.units).toHaveLength(1);
     for (const g of report.groups) expect(g.rows[0].unitIndexes).toEqual([0]);
     for (const g of report.groups)
@@ -229,4 +247,112 @@ it("compares an OCC option reopened on its close date without a statement multip
   expect(r.json().statements[0].rows).toMatchObject([
     { status: "Matched", broker: "-1", journal: "-1" },
   ]);
+});
+it("keeps dated signed valuations apart from current quantities and suppresses incomplete totals", async () => {
+  const p = await previewImport(t.store, {
+    filename: "marks.csv",
+    timezone: "UTC",
+    bytes: Buffer.from(
+      [
+        "ClientAccountID,ReportDate,CurrencyPrimary,AssetClass,Symbol,Conid,Quantity,MarkPrice,PositionValue,FifoPnlUnrealized",
+        "SIM-S,20260901,USD,STK,ABC,123,2,11.25,22.5,2.5",
+        "SIM-S,20260901,USD,OPT,XYZ,321,-1,0.1,-10,-1.25",
+        "SIM-S,20260901,EUR,STK,ABC,124,1,11,bad,0",
+        "SIM-S,20260902,USD,STK,ABC,123,1,11,11,1",
+        "SIM-S,20260902,USD,STK,ABC,123,1,11,11,1",
+      ].join("\n"),
+    ),
+  });
+  await commitImport(t.store, p.id);
+  const id = await importAndBuild(t.store, [stockRow("later")]);
+  const r = (
+    await app.inject(`/api/insights/positions?expectedBuildId=${id}`)
+  ).json();
+  expect(r.statements).toMatchObject([
+    { blocked: true, net: null, gross: null, unrealized: null },
+    { currency: "EUR", net: null, gross: null, unrealized: "0" },
+    {
+      blocked: true,
+      net: "12.5",
+      gross: "32.5",
+      unrealized: "1.25",
+      marks: [{ mark: "11.25" }, { value: "-10" }],
+    },
+  ]);
+});
+it("isolates rejected summaries from other dated books, ignoring lot detail", async () => {
+  const p = await previewImport(t.store, {
+    filename: "history.csv",
+    timezone: "UTC",
+    bytes: Buffer.from(
+      [
+        "ClientAccountID,ReportDate,CurrencyPrimary,AssetClass,Symbol,Conid,Quantity,Mark Price,Position Value,FIFO P/L Unrealized,LevelOfDetail",
+        "SIM-S,20260901,USD,STK,ABC,123,2,11,22,2,SUMMARY",
+        "SIM-S,20260901,USD,STK,ABC,123,2,11,22,2,LOT",
+        "OTHER,20260901,USD,STK,ABC,123,bad,11,22,2,SUMMARY",
+        "SIM-S,20260902,USD,STK,ABC,123,1,11,11,1,SUMMARY",
+        "SIM-S,20260902,USD,STK,DEF,124,bad,11,11,1,SUMMARY",
+      ].join("\n"),
+    ),
+  });
+  await commitImport(t.store, p.id);
+  const id = await importAndBuild(t.store, [stockRow("a")]);
+  const result = (
+    await app.inject(`/api/insights/positions?expectedBuildId=${id}`)
+  ).json();
+  expect(result.statements).toMatchObject([
+    { net: null, incomplete: true },
+    { net: "22", unrealized: "2", incomplete: false },
+  ]);
+});
+it("counts recurring tags once per close, splits common fees and keeps same-day trades out of holding efficiency", async () => {
+  await importAndBuild(t.store, [
+    optionLeg("a", { IBCommission: "-1" }),
+    optionLeg("b", { IBCommission: "-1", DateTime: "2026-09-03 11:00:00" }),
+    optionLeg("both", {
+      "Notes/Codes": "C",
+      Quantity: "2",
+      IBCommission: "-3",
+      NetCash: "-100",
+      FifoPnlRealized: "300",
+      DateTime: "2026-09-03 13:00:00",
+    }),
+  ]);
+  const snapshot = readAnalyticsSnapshot(t.store);
+  const strategyTags = new Map(
+    snapshot.projection?.strategies.map((s, i) => [
+      s.id,
+      {
+        setup: null,
+        tags: [],
+        mistakes: i ? ["late", "size"] : ["late", "size", "once"],
+      },
+    ]),
+  );
+  const scope = resolveScope(
+    { ...snapshot, strategyTags },
+    parseAnalyticsQuery({
+      unit: "strategy",
+      currency: "USD",
+      basis: "reconstructed",
+    }),
+  );
+  const report = performanceAttribution(scope);
+  expect(report.quality).toMatchObject({
+    fills: 3,
+    commission: "-5",
+    sameDay: 2,
+    days: 0,
+    perDay: null,
+  });
+  expect(
+    report.groups.find((g) => g.dimension === "Recurring mistakes")?.rows,
+  ).toMatchObject([
+    { label: "late", closed: 2, pnl: "300" },
+    { label: "size", closed: 2, pnl: "300" },
+  ]);
+  expect(
+    performanceAttribution({ ...scope, closed: scope.closed.slice(0, 1) })
+      .quality,
+  ).toMatchObject({ fills: 2, commission: "-2.5" });
 });

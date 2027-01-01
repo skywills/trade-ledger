@@ -221,6 +221,39 @@ export function classifyLegs(fills: readonly Leg[]): string {
   const byStrike = [...legs].sort((a, b) =>
     new Decimal(a.instrument.strike ?? 0).comparedTo(b.instrument.strike ?? 0),
   );
+  const [a, b, c, d] = byStrike;
+  if (
+    a &&
+    b &&
+    c &&
+    byStrike.every(
+      (leg, i) =>
+        leg.instrument.putCall === a.instrument.putCall &&
+        (!i ||
+          new Decimal(leg.instrument.strike ?? 0).gt(
+            byStrike[i - 1]?.instrument.strike ?? 0,
+          )),
+    )
+  ) {
+    const call = a.instrument.putCall === "C",
+      kind = call ? "call" : "put";
+    const q = new Decimal(a.quantity);
+    if (
+      !d &&
+      q.negated().eq(c.quantity) &&
+      q.abs().eq(b.quantity) &&
+      q.isNegative() === call
+    )
+      return `split_strike_${kind}_backspread`;
+    if (
+      d &&
+      legs.length === 4 &&
+      q.eq(d.quantity) &&
+      q.negated().eq(b.quantity) &&
+      q.negated().eq(c.quantity)
+    )
+      return `${q.isNegative() ? "short_" : ""}${kind}_condor`;
+  }
   if (byStrike.length === 3) {
     const puts = byStrike.filter((leg) => leg.instrument.putCall === "P");
     const calls = byStrike.filter((leg) => leg.instrument.putCall === "C");

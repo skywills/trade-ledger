@@ -35,6 +35,8 @@ const SuggestionIssueSchema = z.object({
     currency: z.string(),
     underlying: z.string(),
     openingDate: z.string(),
+    openedTogether: z.string().optional(),
+    closedTogether: z.string().optional(),
     expiry: z.string(),
     premium: z.string(),
     legs: z.array(LegSchema).min(2),

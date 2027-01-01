@@ -718,6 +718,14 @@ export function premiumComponents(scope: AnalyticsScope) {
     collect(scope);
   const completed = trades.map((t) => ({
     date: t.closed,
+    exit:
+      t.outcome === "bought_back" && t.days !== null && t.dte !== null
+        ? t.days < t.dte
+          ? "Bought back before expiry"
+          : t.days === t.dte
+            ? "Bought back on expiry day"
+            : "Other"
+        : (OUTCOMES.find((o) => o.key === t.outcome)?.label ?? "Other"),
     kind:
       t.right === "P"
         ? "Short put"
@@ -734,6 +742,7 @@ export function premiumComponents(scope: AnalyticsScope) {
     const slices = components.get(row.strategyId) ?? [];
     completed.push({
       date: row.closed,
+      exit: "Credit verticals",
       kind: row.kind,
       credit: row.credit,
       kept: sum(slices.map((s) => s.netCash)) ?? "0",

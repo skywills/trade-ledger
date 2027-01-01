@@ -84,9 +84,15 @@ After committing, run a full rebuild. Open **Dashboard → Open Positions → IB
 - **Ambiguous** includes repeated rows and multiple possible matches. No quantities are added across snapshots.
 - Use **Show differences only**, then follow the source row and trade links. Check excluded rows and unresolved quantities before drawing conclusions. The comparison makes no changes to holdings.
 
+### Historical position values
+
+Expand **Historical position values** inside reconciliation. The history covers the selected account and currency, with a separate row for each report date and import. Older valuations remain available after later trades. Select a statement to inspect each holding and its original CSV row.
+
+The optional Flex fields `MarkPrice`, `PositionValue` and `FifoPnlUnrealized` supply broker marks, signed market value and FIFO unrealized P&L. Net value adds signed amounts. Gross exposure adds absolute values. Both exclude cash and only cover the exported holdings. Duplicate contracts or damaged summaries prevent totals for affected statements. A missing value prevents its corresponding total. No daily update is required. The journal never carries marks forward or invents prices between exports.
+
 ## Performance attribution
 
-Open **Dashboard → Insights → Performance attribution**. Choose a dimension and select a close count to see the underlying strategies or lifecycles. The selected unit, close-date range, account, currency, P&L basis and trade filters carry through. Each closed unit appears once per dimension. Sum the known results within one view to reconcile with the dashboard. Missing P&L stays outside the average and win rate.
+Open **Dashboard → Insights → Performance attribution**. Choose a dimension and select a close count to see the underlying strategies or lifecycles. The selected unit, close-date range, account, currency, P&L basis and trade filters carry through. Each closed unit appears once per dimension except in the overlapping recurring mistake groups. Sum the known results within one view to reconcile with the dashboard. Missing P&L stays outside the average and win rate.
 
 | View | How to read it |
 | --- | --- |
@@ -95,9 +101,17 @@ Open **Dashboard → Insights → Performance attribution**. Choose a dimension 
 | Holding period | Days between opening and close. Both day-based views use same day, 1–7, 8–30, 31–90 and 91+ calendar days. |
 | Setup | Compare net totals for setups with at least two known outcomes. The ranking requires two qualifying setups. A lifecycle with several setups counts once in Multiple setups. |
 | Assignment and roll | Groups use assigned fills and participation on either side of a recorded roll. The results describe the whole closed unit. They cannot establish how a different decision would have performed. |
+| Roll participation | Compare outcomes for units with and without recorded rolls. A linked component qualifies its lifecycle. |
+| Recurring mistakes | Each mistake tag must occur on two or more closed units. Several tags can describe one trade, so these totals can overlap. |
 | Closing month | The full outcome falls in the month the unit closed. |
 
 The premium summary reuses the [seller premium calculations](#seller-returns-and-coverage). It covers eligible completed components, which can have different dates and counts from closed lifecycles. Adding it to net P&L would double count cash flows.
+
+### Execution quality and holding efficiency
+
+In Performance attribution, expand **Execution quality and holding efficiency**. Commissions and taxes retain their signs and show the number of contributing fills. A trade closed in the period includes charges on its earlier opening fills. Shared charges are prorated by absolute allocated quantity. Net cost negates the combined signed amounts only when both fields cover every fill. Charges are never deducted again.
+
+P&L per holding day divides known overnight results by the sum of their calendar days held. Same-day trades have a separate count. The seller table compares retained cash divided by opening credit for early buybacks, expiry-day buybacks, actual expirations and other outcomes. A final buyback uses its last closing date. Credit verticals stay separate. These comparisons describe observed trades and cannot measure the result of a hypothetical alternative exit.
 
 ## Portfolio exposure
 
@@ -194,6 +208,8 @@ Open **Dashboard → Income** or request `GET /api/analytics/income` with option
 - **Coverage** counts results on the selected basis. The return uses only entries with both a known result and a capital estimate. Opening credit and total known P&L cover the whole group. Cash uses the source signs and fees are never deducted twice. The figures describe historical journal activity and do not estimate live margin.
 
 ## Grouping preview and roll history
+
+After rebuilding, check **Review → Spread suggestions**. Separate orders can qualify as ratios, split-strike backspreads, regular or broken-wing butterflies, condors and jade lizards. These additional shapes require synchronized opening fills with a comparable clock. Ordinary spreads and iron combinations retain same-day matching. A fully exited leg cannot pair with a later opening. The card shows common opening and closing timestamps when supported. Check the contracts before combining. Coincident timestamps alone cannot prove intent. Large groups may skip combinations beyond the search limit.
 
 The spread preview applies the proposed grouping to a private copy of the active ledger and runs the same projection rebuild as confirmation. It compares all dates in strategy mode separately for each affected account and currency. It lists changed closing months because combining legs can change the closing date and the number of recognized trades. A result can move out of closed performance while one leg remains open. Review missing amounts alongside each total.
 

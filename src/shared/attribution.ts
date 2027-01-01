@@ -6,6 +6,29 @@ const amount = DecimalTextSchema.nullable();
 const count = z.number().int().nonnegative();
 export const Attribution = z.object({
   buildId: z.string(),
+  quality: z.object({
+    fills: count,
+    commission: amount,
+    commissionKnown: count,
+    taxes: amount,
+    taxesKnown: count,
+    cost: amount,
+    days: count,
+    sameDay: count,
+    overnight: count,
+    perDay: amount,
+    exits: z.array(
+      z.object({
+        label: z.string(),
+        trades: count,
+        known: count,
+        credit: amount,
+        kept: amount,
+        pct: amount,
+        pnl: amount,
+      }),
+    ),
+  }),
   premium: PremiumReportSchema.shape.total.pick({
     credit: true,
     kept: true,

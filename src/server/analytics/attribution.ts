@@ -2,6 +2,7 @@ import { validDay } from "../../shared/analytics.js";
 import { Attribution } from "../../shared/attribution.js";
 import type { Strategy } from "../../shared/domain.js";
 import { groupBy } from "../../shared/group-by.js";
+import { executionQuality } from "./execution-quality.js";
 import { bands } from "./insights.js";
 import { premiumComponents } from "./option-seller.js";
 import { closedStats, divide, Money } from "./performance.js";
@@ -39,6 +40,10 @@ export function performanceAttribution(scope: AnalyticsScope) {
   const cycles = new Map(
     projection?.lifecycles?.lifecycles.map((c) => [c.id, c.componentIds]),
   );
+  const hasRoll = (s: Strategy) =>
+    query.unit === "strategy"
+      ? rolled.has(s.id)
+      : cycles.get(s.id)?.some((id) => rolled.has(id));
   const dimensions: [string, (s: Strategy) => string][] = [
     [
       "Underlying",
@@ -72,10 +77,7 @@ export function performanceAttribution(scope: AnalyticsScope) {
     [
       "Assignment and roll",
       (s) => {
-        const roll =
-          query.unit === "strategy"
-            ? rolled.has(s.id)
-            : cycles.get(s.id)?.some((id) => rolled.has(id));
+        const roll = hasRoll(s);
         return assigned.has(s.id)
           ? roll
             ? "Assigned and rolled"
@@ -85,11 +87,15 @@ export function performanceAttribution(scope: AnalyticsScope) {
             : "Neither recorded";
       },
     ],
+    [
+      "Roll participation",
+      (s) => (hasRoll(s) ? "Recorded roll" : "No recorded roll"),
+    ],
     ["Closing month", (s) => s.closeDate?.slice(0, 7) ?? "Unknown"],
   ];
   const indexes = new Map(closed.map((s, i) => [s, i]));
-  const groups = dimensions.map(([dimension, key]) => {
-    const rows = [...groupBy(closed, key)].map(([label, members]) => {
+  function summarize(dimension: string, buckets: Map<string, Strategy[]>) {
+    const rows = [...buckets].map(([label, members]) => {
       const { summary } = closedStats({ query, closed: members });
       return {
         label,
@@ -106,10 +112,25 @@ export function performanceAttribution(scope: AnalyticsScope) {
           a.label.localeCompare(b.label),
     );
     return { dimension, rows };
-  });
+  }
+  const groups = dimensions.map(([dimension, key]) =>
+    summarize(dimension, groupBy(closed, key)),
+  );
+  const mistakes = new Map<string, Strategy[]>();
+  for (const s of closed)
+    for (const tag of scope.tags?.get(s.id)?.mistakes ?? []) {
+      const members = mistakes.get(tag) ?? [];
+      members.push(s);
+      mistakes.set(tag, members);
+    }
+  for (const [tag, members] of mistakes)
+    if (members.length < 2) mistakes.delete(tag);
+  groups.push(summarize("Recurring mistakes", mistakes));
+  const { completed } = premiumComponents(scope);
   return Attribution.parse({
+    quality: executionQuality(scope, completed),
     buildId: snapshot.buildId,
-    premium: retention(premiumComponents(scope).completed),
+    premium: retention(completed),
     units: closed.map((s) => ({
       id: s.id,
       label: s.description || s.id,

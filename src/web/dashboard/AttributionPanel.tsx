@@ -66,12 +66,16 @@ function Contributions({
           {p.trades} eligible seller trades · {rate(p.pct)}
         </div>
       </div>
+      <Quality quality={report.quality} money={money} />
       <p className="dashboard-muted">
-        Each closed {data.filters.unit} counts once in this view. Premium uses
-        eligible seller components and is separate from P&amp;L. Select a close
-        count to inspect contributing trades.
+        {dimension === "Recurring mistakes"
+          ? "Mistake tags on at least two closed trades appear here. A trade can have multiple tags, so these groups overlap."
+          : `Each closed ${data.filters.unit} counts once in this view.`}{" "}
+        Premium uses eligible seller components and is separate from P&amp;L.
+        Select a close count to inspect contributing trades.
       </p>
-      {dimension === "Assignment and roll" && (
+      {(dimension === "Assignment and roll" ||
+        dimension === "Roll participation") && (
         <p>
           These are outcomes of trades with recorded events. They cannot isolate
           the effect of rolling or assignment.
@@ -143,7 +147,11 @@ function Contributions({
           </table>
         </TableScroll>
       ) : (
-        <p>No closed trades in this selection.</p>
+        <p>
+          {dimension === "Recurring mistakes"
+            ? "No repeated mistake tags in this selection."
+            : "No closed trades in this selection."}
+        </p>
       )}
       {rows.length > limit && (
         <button type="button" onClick={() => setLimit(limit + 20)}>
@@ -204,6 +212,95 @@ export function AttributionPanel({ data }: { data: AnalyticsResponse }) {
       ) : (
         open && <Loading label="Grouping closed trades…" />
       )}
+    </details>
+  );
+}
+
+function Quality({
+  quality: q,
+  money,
+}: {
+  quality: Attribution["quality"];
+  money: (value: string | null) => string;
+}) {
+  return (
+    <details>
+      <summary>Execution quality and holding efficiency</summary>
+      <div className="weekly-controls">
+        <div>
+          <small>
+            Commission · {q.commissionKnown}/{q.fills} fills
+          </small>
+          <br />
+          <strong>{money(q.commission)}</strong>
+        </div>
+        <div>
+          <small>
+            Taxes · {q.taxesKnown}/{q.fills} fills
+          </small>
+          <br />
+          <strong>{money(q.taxes)}</strong>
+        </div>
+        <div>
+          <small>Net trading cost</small>
+          <br />
+          <strong>{money(q.cost)}</strong>
+        </div>
+        <div>
+          <small>P&amp;L per holding day</small>
+          <br />
+          <strong>{money(q.perDay)}</strong>
+        </div>
+      </div>
+      <p>
+        Signed charges include entries and exits of selected closed trades.
+        Shared fills are prorated. Net cost requires both fields on every fill
+        and is shown separately from reported P&amp;L.
+      </p>
+      <p>
+        Daily efficiency divides known P&amp;L on {q.overnight} overnight trades
+        by {q.days} total calendar days held. Overlapping trades count
+        separately. Excludes {q.sameDay} same-day trades and trades missing
+        dates or P&amp;L.
+      </p>
+      {q.exits.length > 0 ? (
+        <TableScroll label="Profit capture by exit">
+          <table aria-label="Seller exits">
+            <thead>
+              <tr>
+                <th>Seller exit</th>
+                <th>Trades</th>
+                <th>Credit</th>
+                <th>Kept</th>
+                <th>Capture</th>
+                <th>Known P&amp;L</th>
+                <th>With P&amp;L</th>
+              </tr>
+            </thead>
+            <tbody>
+              {q.exits.map((r) => (
+                <tr key={r.label}>
+                  <th scope="row">{r.label}</th>
+                  <td>{r.trades}</td>
+                  <td>{money(r.credit)}</td>
+                  <td>{money(r.kept)}</td>
+                  <td>{rate(r.pct)}</td>
+                  <td>{money(r.pnl)}</td>
+                  <td>{r.known}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
+      ) : (
+        <p>No eligible seller exits.</p>
+      )}
+      <p>
+        Capture is retained cash divided by opening credit. Early buybacks use
+        the final close date. Credit verticals appear separately. Choose Roll
+        participation or Recurring mistakes above to inspect individual
+        outcomes.
+      </p>
     </details>
   );
 }

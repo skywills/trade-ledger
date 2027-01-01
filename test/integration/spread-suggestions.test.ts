@@ -357,3 +357,43 @@ it("rolls back carried notes and grouping if imports changed since preview", () 
     ).rejects.toMatchObject({ code: "STALE_INPUT" });
     expect(decisionWatermark(store)).toBe(0);
   }));
+it("requires a retained decision to combine synchronized call orders into a split-strike backspread", async () => {
+  const { store, dispose } = await createTestStore();
+  try {
+    const bytes = buildExecutionTable(
+      ["14.5", "20", "23"].map((Strike, i) =>
+        leg(`vix${i}`, {
+          Strike,
+          Conid: String(700 + i),
+          "Put/Call": "C",
+          Quantity: i ? "1" : "-1",
+          NetCash: i ? "-30" : "100",
+        }),
+      ),
+    );
+    const preview = await previewImport(store, {
+      filename: "orders.csv",
+      timezone: "UTC",
+      bytes,
+    });
+    await commitImport(store, preview.id);
+    const split = await builtProjection(store, "full");
+    expect(split.strategies).toHaveLength(3);
+    const [suggestion] = suggestionsIn(split);
+    expect(suggestion?.candidateMetadata?.shape).toBe(
+      "split_strike_call_backspread",
+    );
+    const [chosenStrategyId, ...mergedStrategyIds] = strategyIdsOf(suggestion);
+    if (!chosenStrategyId) throw Error("no candidate");
+    await appendDecision(
+      store,
+      groupMergeInput({ chosenStrategyId, mergedStrategyIds }),
+      decisionWatermark(store),
+    );
+    const combined = await builtProjection(store, "projection");
+    expect(typesIn(combined)).toEqual(["split_strike_call_backspread"]);
+    expect(combined.allocations).toHaveLength(3);
+  } finally {
+    await dispose();
+  }
+});

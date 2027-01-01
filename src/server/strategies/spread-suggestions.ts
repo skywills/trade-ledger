@@ -37,7 +37,7 @@ const SINGLE_LEG_TYPES: ReadonlySet<string> = new Set([
   "short_call",
 ]);
 
-/** Recognized spreads and combinations; ratios and customs are not. */
+/** Shapes that can be proposed from same-day evidence alone. */
 const SUGGESTED_SHAPES: ReadonlySet<string> = new Set([
   "long_put_calendar",
   "short_put_calendar",
@@ -88,6 +88,8 @@ export interface SpreadSuggestion {
   /** Signed opening cash of every leg: positive is a net credit. */
   premium: DecimalText;
   legs: SpreadSuggestionLeg[];
+  openedTogether?: string | undefined;
+  closedTogether?: string | undefined;
 }
 
 export interface SpreadDetectionInput {
@@ -206,7 +208,7 @@ function candidateLegs(input: SpreadDetectionInput): CandidateLeg[] {
     .sort((a, b) => compareText(a.strategyId, b.strategyId));
 }
 
-/** Legs that could offset one another: same book, day and size. */
+/** Legs that could offset one another: same book, day and multiplier. */
 function comparableKey(leg: CandidateLeg): string {
   return JSON.stringify([
     leg.account,
@@ -214,7 +216,6 @@ function comparableKey(leg: CandidateLeg): string {
     leg.underlying,
     leg.openingDate,
     leg.instrument.multiplier,
-    leg.quantity.abs().toFixed(),
   ]);
 }
 
@@ -241,14 +242,72 @@ function fourLegSetsOf(legs: readonly CandidateLeg[]): CandidateLeg[][] {
   );
 }
 
+function simultaneous(rows: Execution[]) {
+  const first = rows[0];
+  // Duplicate exports can bridge otherwise unrelated local clocks.
+  if (
+    first?.timezone === null &&
+    !/(?:Z|[+-]\d{2}:?\d{2})$/.test(first.rawDateTime.trim()) &&
+    !first.sources.some(({ importId }) =>
+      rows.every((r) => r.sources.some((s) => s.importId === importId)),
+    )
+  )
+    return undefined;
+  return first && rows.every((e) => compareExecutionTime(e, first) === 0)
+    ? first.rawDateTime
+    : undefined;
+}
+
+// Enumerate only small contemporaneous groups. An oversized group still
+// gets ordinary vertical and iron spread matching.
+function synchronizedSets(legs: readonly CandidateLeg[]) {
+  const sets: CandidateLeg[][] = [];
+  for (const group of groupBy(legs, (l) => l.openedAt).values()) {
+    for (const size of [3, 4]) {
+      let count = 1;
+      for (let i = 1; i <= size; i++) count *= (group.length - i + 1) / i;
+      if (!count || count > MAX_FOUR_LEG_COMBINATIONS) continue;
+      function pick(start: number, chosen: CandidateLeg[]) {
+        if (chosen.length === size) {
+          if (
+            size === 3 ||
+            chosen.every(
+              (l) => l.instrument.putCall === chosen[0]?.instrument.putCall,
+            )
+          )
+            sets.push(chosen);
+          return;
+        }
+        for (let i = start; i < group.length; i++) {
+          const leg = group[i];
+          if (leg) pick(i + 1, [...chosen, leg]);
+        }
+      }
+      pick(0, []);
+    }
+  }
+  return sets;
+}
+
 function combinationOf(legs: readonly CandidateLeg[]): Combination | null {
+  if (
+    new Set(legs.map((l) => l.instrument.key)).size !== legs.length ||
+    legs.some((a) => legs.some((b) => a !== b && exitedBefore(a, b)))
+  )
+    return null;
   const shape = classifyLegs(
     legs.map((leg) => ({
       instrument: leg.instrument,
       quantity: leg.quantity.toFixed(),
     })),
   );
-  if (!SUGGESTED_SHAPES.has(shape)) return null;
+  if (
+    !SUGGESTED_SHAPES.has(shape) &&
+    (shape === "custom" ||
+      shape === "unresolved" ||
+      !simultaneous(legs.flatMap((l) => l.openings)))
+  )
+    return null;
   const ordered = [...legs].sort((a, b) =>
     compareText(a.strategyId, b.strategyId),
   );
@@ -314,7 +373,13 @@ function selectCombinations(
           !exitedBefore(a, b) &&
           !exitedBefore(b, a),
       )
-    : [...pairsOf(legs), ...fourLegSetsOf(legs)];
+    : [
+        ...pairsOf(legs),
+        ...synchronizedSets(legs),
+        ...[
+          ...groupBy(legs, (l) => l.quantity.abs().toFixed()).values(),
+        ].flatMap(fourLegSetsOf),
+      ];
   const ranked = candidates
     .map(combinationOf)
     .filter(
@@ -336,6 +401,10 @@ function suggestionOf(combination: Combination): SpreadSuggestion {
   return {
     key: combination.key,
     shape: combination.shape,
+    openedTogether: simultaneous(combination.legs.flatMap((l) => l.openings)),
+    closedTogether: combination.legs.every((l) => l.fullExit.length)
+      ? simultaneous(combination.legs.flatMap((l) => l.fullExit))
+      : undefined,
     strategyIds: combination.legs.map((leg) => leg.strategyId),
     executionKeys: combination.legs.flatMap((leg) => leg.executionKeys).sort(),
     account: first.account,

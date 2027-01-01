@@ -179,11 +179,18 @@ test("compares a broker position and drills into attributed strategy P&L", async
     baseURL,
     Buffer.from(
       Buffer.from(trades).toString().trimEnd() +
-        "\nClientAccountID,ReportDate,CurrencyPrimary,AssetClass,Symbol,Conid,Position,LevelOfDetail\nSIM-S,20260910,USD,OPT,TEST 90P,77901,-2,SUMMARY\n",
+        "\nClientAccountID,ReportDate,CurrencyPrimary,AssetClass,Symbol,Conid,Position,LevelOfDetail,MarkPrice,PositionValue,FifoPnlUnrealized\nSIM-S,20260910,USD,OPT,TEST 90P,77901,-2,SUMMARY,1.25,-250,50\n",
     ),
   );
   await page.goto("/dashboard/open-positions?currency=USD");
   await page.getByText("IBKR position reconciliation", { exact: true }).click();
+  await page.getByText(/Historical position values ·/).click();
+  await expect(
+    page.getByRole("table", { name: "Historical position values" }),
+  ).toContainText("250.00");
+  await expect(
+    page.getByRole("table", { name: "Statement marks" }),
+  ).toContainText("1.25");
   const table = page.getByRole("table", { name: "Position comparison" });
   await expect(table).toContainText("Quantity mismatch");
   await expect(table.getByRole("link", { name: "Row 6" })).toHaveAttribute(
@@ -192,6 +199,10 @@ test("compares a broker position and drills into attributed strategy P&L", async
   );
   await page.goto("/dashboard/insights?preset=all&currency=USD&unit=strategy");
   await page.getByText("Performance attribution", { exact: true }).click();
+  await page.getByText("Execution quality and holding efficiency").click();
+  await expect(page.getByRole("table", { name: "Seller exits" })).toContainText(
+    "Bought back before expiry",
+  );
   await page
     .getByLabel("Group closed trades by")
     .selectOption({ label: "Entry DTE" });

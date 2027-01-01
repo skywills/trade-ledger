@@ -73,8 +73,13 @@ function SuggestionCard({
         <span>
           {suggestion.account} · {suggestion.currency}
         </span>
-        <span className="muted">Opened {suggestion.openingDate}</span>
+        <span className="muted">
+          Opened {suggestion.openedTogether ?? suggestion.openingDate}
+        </span>
       </p>
+      {suggestion.closedTogether && (
+        <p>All legs closed together · {suggestion.closedTogether}</p>
+      )}
       <ul className="spread-suggestion-legs" aria-label={`Legs of ${name}`}>
         {suggestion.legs.map((leg) => (
           <li key={leg.strategyId}>
