@@ -37,7 +37,7 @@ import {
 
 export { computeProjection, remapStrategyIds } from "./projection.js";
 
-export const ALGORITHM_VERSION = "lifecycles-v20";
+export const ALGORITHM_VERSION = "lifecycles-v21";
 
 /**
  * Process-wide registry of in-flight rebuilds. Graceful shutdown aborts these

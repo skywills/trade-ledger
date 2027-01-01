@@ -287,3 +287,351 @@ describe("post-import digest", () => {
     }
   });
 });
+
+it("freezes a weekly queue, rejects stale previews and versions the entry rules", async () => {
+  const buildId = await importAndBuild(t.store, spreadLegs);
+  const filters = {
+    unit: "strategy",
+    currency: "USD",
+    basis: "broker",
+    from: "2026-08-31",
+    to: "2026-09-06",
+  };
+  const rules = { minDays: 20, maxDays: 60, setups: ["premium"], thesis: true };
+  const preview = async (ruleset = rules) =>
+    app.inject({
+      method: "POST",
+      url: "/api/insights/weekly",
+      payload: { buildId, filters, rules: ruleset },
+    });
+  const response = await preview();
+  expect(response.statusCode).toBe(200);
+  const first = response.json();
+  expect(first.items).toContainEqual(
+    expect.objectContaining({ category: "Spread", state: "New" }),
+  );
+  expect(first.entries).toHaveLength(2);
+  expect(first.entries[0].checks).toMatchObject([
+    { result: "Fail" },
+    { result: "Unknown" },
+    { result: "Fail" },
+  ]);
+  const body = {
+    buildId,
+    filters,
+    notes: "",
+    weekly: { rules, token: first.token },
+  };
+  await expect(
+    saveReview(t.store, { ...body, weekly: { rules, token: "a".repeat(64) } }),
+  ).rejects.toMatchObject({ code: "STALE_INPUT" });
+  const parallelRules = { ...rules, maxDays: 100 };
+  const parallel = (await preview(parallelRules)).json();
+  const saved = await saveReview(t.store, body);
+  await expect(
+    saveReview(t.store, {
+      ...body,
+      weekly: { rules: parallelRules, token: parallel.token },
+    }),
+  ).rejects.toMatchObject({ code: "STALE_INPUT" });
+  expect(saved.item.weekly).toEqual(first);
+  const history = (await app.inject("/api/insights/reviews")).json();
+  expect(history.items[0].weekly).toBeUndefined();
+  expect(history.items[0].review.weekly.rules).toEqual(first.rules);
+  expect(
+    (await app.inject(`/api/insights/reviews/${saved.item.id}`)).json().weekly,
+  ).toEqual(first);
+  expect((await app.inject("/api/insights/reviews/unknown")).statusCode).toBe(
+    404,
+  );
+  expect((await saveReview(t.store, body)).created).toBe(false);
+  const fresh = (await preview()).json();
+  expect(fresh.previousFailures).toEqual([]);
+  expect(
+    await saveReview(t.store, {
+      ...body,
+      weekly: { rules, token: fresh.token },
+    }),
+  ).toEqual({ created: false, item: saved.item });
+  const next = (await preview({ ...rules, maxDays: 150 })).json();
+  expect(next.version).not.toBe(first.version);
+  expect(next.entries[0].checks[0].result).toBe("Pass");
+  expect(
+    next.items.some((r: { state: string }) => r.state === "Outstanding"),
+  ).toBe(true);
+  expect(readReview(t.store, saved.item.id)?.weekly).toEqual(first);
+  expect(
+    (
+      await saveReview(t.store, {
+        ...body,
+        notes: "Revision",
+        weekly: { rules, token: fresh.token },
+      })
+    ).created,
+  ).toBe(true);
+  const later = (
+    await app.inject({
+      method: "POST",
+      url: "/api/insights/weekly",
+      payload: {
+        buildId,
+        filters: { ...filters, from: "2026-09-07", to: "2026-09-13" },
+        rules,
+      },
+    })
+  ).json();
+  expect(later.previousFailures).toContain("Entry DTE");
+});
+
+it("keeps broker NAV periods distinct from transactions and flags overlaps", async () => {
+  const { previewImport, commitImport } = await import(
+    "../../src/server/imports/service.js"
+  );
+  const csv = [
+    "ClientAccountID,FromDate,ToDate,BaseCurrency,StartingValue,EndingValue,DepositsWithdrawals,MarkToMarket,Commissions,TWR",
+    "SIM-S,20260901,20260930,EUR,1000,1150,100,55,-5,5.00%",
+    "SIM-S,20260901,20260930,EUR,1000,1150,100,55,-5,5.00%",
+    "SIM-S,2026-09-20,2026-10-10,EUR,1100,1200,,100,0,",
+    "SIM-S,20260931,20261031,EUR,0,1,0,1,0,1",
+    "SIM-S,20261101,20261130,EUR,1,000,1150,100,55,-5,5%",
+    "SIM-S,20261201,20261231,EUR,1000,1100,100,0,0",
+  ].join("\n");
+  const preview = await previewImport(t.store, {
+    filename: "nav.csv",
+    timezone: "UTC",
+    bytes: Buffer.from(csv),
+  });
+  await commitImport(t.store, preview.id);
+  const buildId = await importAndBuild(t.store, [stockRow("one")]);
+  const r = await app.inject(`/api/insights/nav?expectedBuildId=${buildId}`);
+  expect(r.statusCode).toBe(200);
+  expect(r.json()).toMatchObject({
+    invalid: 3,
+    rejected: [
+      { rowNumber: 5 },
+      { rowNumber: 6, importId: expect.any(String) },
+      { rowNumber: 7 },
+    ],
+    duplicates: 1,
+    rows: [
+      { overlap: true, residual: null, twr: null },
+      {
+        currency: "EUR",
+        opening: "1000",
+        closing: "1150",
+        flows: "100",
+        residual: "0",
+        twr: "5",
+        overlap: true,
+      },
+    ],
+  });
+  expect(readAnalyticsSnapshot(t.store).ledger?.executions).toHaveLength(1);
+});
+
+it("tracks an unreviewed prior week through resolution and ignores other accounts", async () => {
+  const buildId = await importAndBuild(t.store, [
+    optionLeg("earlier", { Expiry: "2026-09-04" }),
+    stockRow("other", {
+      ClientAccountID: "OTHER",
+      TradeDate: "2026-09-30",
+      DateTime: "2026-09-30 10:00:00",
+    }),
+  ]);
+  const filters = {
+    currency: "USD",
+    account: "SIM-S",
+    basis: "broker",
+    unit: "strategy",
+    from: "2026-09-07",
+    to: "2026-09-13",
+  };
+  const preview = async () =>
+    (
+      await app.inject({
+        method: "POST",
+        url: "/api/insights/weekly",
+        payload: { buildId, filters },
+      })
+    ).json();
+  const first = await preview();
+  expect(first.latest).toBe("2026-09-03");
+  expect(first.items).toContainEqual(
+    expect.objectContaining({ category: "Expiring" }),
+  );
+  expect(first.items).toContainEqual(
+    expect.objectContaining({ category: "Missing review", state: "New" }),
+  );
+  await saveReview(t.store, {
+    buildId,
+    filters,
+    notes: "",
+    weekly: { rules: first.rules, token: first.token },
+  });
+  await saveReview(t.store, {
+    buildId,
+    filters: { ...filters, from: "2026-08-31", to: "2026-09-06" },
+    notes: "Reviewed.",
+  });
+  const next = await preview();
+  expect(next.items).toContainEqual(
+    expect.objectContaining({ category: "Missing review", state: "Resolved" }),
+  );
+  expect(next.items).toContainEqual(
+    expect.objectContaining({ category: "Expiring", state: "Outstanding" }),
+  );
+});
+
+it("keeps expiry reminders anchored to each account's own evidence", async () => {
+  const buildId = await importAndBuild(t.store, [
+    optionLeg("soon", { Expiry: "2026-09-04" }),
+    stockRow("later", {
+      ClientAccountID: "OTHER",
+      TradeDate: "2026-09-30",
+      DateTime: "2026-09-30 10:00:00",
+    }),
+  ]);
+  const report = (
+    await app.inject({
+      method: "POST",
+      url: "/api/insights/weekly",
+      payload: {
+        buildId,
+        filters: {
+          currency: "USD",
+          unit: "strategy",
+          from: "2026-08-31",
+          to: "2026-09-06",
+        },
+      },
+    })
+  ).json();
+  expect(report.items).toContainEqual(
+    expect.objectContaining({ category: "Expiring" }),
+  );
+});
+
+it("uses retained leg notes for a closed spread and preserves their actual dates", async () => {
+  const { appendDecision } = await import(
+    "../../src/server/decisions/service.js"
+  );
+  const { notesInput, groupMergeInput, stopLossInput } = await import(
+    "../../src/server/decisions/schemas.js"
+  );
+  const { rebuild, ALGORITHM_VERSION } = await import(
+    "../../src/server/builds/service.js"
+  );
+  const { LEDGER_PARSER_VERSION } = await import(
+    "../../src/server/ledger/normalize.js"
+  );
+  await importAndBuild(t.store, [
+    ...spreadLegs,
+    optionLeg("cover", {
+      Quantity: "1",
+      "Notes/Codes": "C",
+      DateTime: "2026-09-03 13:00:00",
+      NetCash: "-100",
+      FifoPnlRealized: "150",
+    }),
+    optionLeg("exit", {
+      Strike: "95",
+      Quantity: "-1",
+      "Notes/Codes": "C",
+      DateTime: "2026-09-03 13:05:00",
+      NetCash: "70",
+      FifoPnlRealized: "-30",
+    }),
+  ]);
+  const strategies = activeProjection(t.store).projection?.strategies ?? [];
+  const first = strategies.find((s) => s.type === "short_put"),
+    second = strategies.find((s) => s.type === "long_put");
+  if (!first || !second) throw Error("Missing legs");
+  await appendDecision(
+    t.store,
+    stopLossInput({ strategyId: first.id, price: "1.2" }),
+    0,
+  );
+  const note = await appendDecision(
+    t.store,
+    notesInput({ strategyId: second.id, text: "planned thesis" }),
+    1,
+  );
+  const merge = groupMergeInput({
+    chosenStrategyId: first.id,
+    mergedStrategyIds: [second.id],
+  });
+  await appendDecision(
+    t.store,
+    {
+      ...merge,
+      payload: {
+        ...merge.payload,
+        legRecords: strategies.map((s) => ({
+          strategyId: s.id,
+          label: s.description,
+        })),
+      },
+    },
+    2,
+  );
+  await rebuild(t.store, {
+    mode: "projection",
+    parserVersion: LEDGER_PARSER_VERSION,
+    algorithmVersion: ALGORITHM_VERSION,
+    signal: new AbortController().signal,
+  });
+  const buildId = activeProjection(t.store).buildId;
+  const r = (
+    await app.inject({
+      method: "POST",
+      url: "/api/insights/weekly",
+      payload: {
+        buildId,
+        filters: {
+          unit: "strategy",
+          currency: "USD",
+          from: "2026-08-31",
+          to: "2026-09-06",
+        },
+        rules: { minDays: null, maxDays: null, thesis: true, setups: [] },
+      },
+    })
+  ).json();
+  expect(r.items.map((i: { category: string }) => i.category)).not.toContain(
+    "Missing note",
+  );
+  expect(r.entries[0].checks[0]).toMatchObject({
+    result: note.createdAt.slice(0, 10) < "2026-09-03" ? "Pass" : "Unknown",
+    evidence: expect.stringContaining(note.createdAt.slice(0, 10)),
+  });
+});
+it.each([
+  ["10:05:00", 0, 1],
+  ["10:05:00", 1, 2],
+  ["14:05:00", 1, 1],
+  ["14:00:00", 1, 1],
+] as const)(
+  "after a cover at %s expects %i calendars for %i initial contracts",
+  async (close, count, size) => {
+    await importAndBuild(t.store, [
+      optionLeg("near", { Quantity: String(-size) }),
+      optionLeg("cover", {
+        Quantity: "1",
+        "Notes/Codes": "C",
+        DateTime: `2026-09-03 ${close}`,
+        NetCash: "-100",
+        FifoPnlRealized: "100",
+      }),
+      optionLeg("far", {
+        DateTime: "2026-09-03 14:00:00",
+        Quantity: String(size),
+        NetCash: "-210",
+        Expiry: "2027-01-15",
+        Conid: "5678",
+      }),
+    ]);
+    expect(
+      projectionIssues().filter((i) => i.code === SPREAD_CANDIDATE),
+    ).toHaveLength(count);
+  },
+);

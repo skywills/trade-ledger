@@ -40,7 +40,7 @@ Filters are preserved in the URL. CSV exports cover the full selected scope rath
 
 ## Trade review tools
 
-- **Spread suggestions** (Review): single-leg option trades entered as separate orders that form a same-expiry spread can be combined into one trade or dismissed. Filter by account, currency, underlying, strategy, opening date or expiry. Check individual cards across pages or choose **Select matching**. The selected count includes checks outside the current filters. **Clear selection** removes all checks. Before confirming a batch, expand **Review included legs and accounts** and check any notes and stop prices. A change to the build or a later decision can interrupt the batch. Check the receipt and revision history before retrying. Calendars and diagonals are not suggested.
+- **Spread suggestions** (Review): single-leg option trades entered as separate orders can be combined into one trade or dismissed. Filter by account, currency, underlying, strategy, opening date or expiry. Check individual cards across pages or choose **Select matching**. The selected count includes checks outside the current filters. **Clear selection** removes all checks. Before confirming a batch, expand **Review included legs and accounts** and check any notes and stop prices. A change to the build or a later decision can interrupt the batch. Check the receipt and revision history before retrying. Same-expiry matches take priority. Remaining legs may form a [calendar or diagonal](docs/analytics.md#calendars-and-diagonals). Review both expiry dates before combining.
 - **Grouping preview** runs a projection rebuild on a temporary local database before you confirm one or more spreads. Compare strategy counts, broker and reconstructed P&L, missing amounts, seller coverage and changes by closing month for each affected account and currency. If imports or grouping changes are pending, rebuild in Maintenance before previewing. Notes and stop prices can be edited without a rebuild. Each merge and its carried note are saved together. The preview needs temporary disk space for a copy of the journal database.
 - **Dismissed spreads** (Review) lists active dismissals. **Undo dismissal** retains the original decision in history, withdraws it and rebuilds. The detector suggests the legs again only if they still qualify. This action cannot undo a completed merge.
 - **Open Positions** adds an expiry and risk board: days to expiry, opening cash and per-contract risk figures. On boards with more than ten contracts, the nearest two current or upcoming expiry weeks start expanded. If there are none, the last group starts expanded. Select a group heading to toggle it. **Show more contracts** reveals ten more rows at a time. Group totals cover the full week. Holdings defaults to ten rows per page. No live prices, margin or valuation.
@@ -48,6 +48,14 @@ Filters are preserved in the URL. CSV exports cover the full selected scope rath
 - **Option seller metrics** (Insights): single-leg results, closed credit verticals and covered calls with linked shares. Expand a trade count for links to the underlying trades. Performance summary CSV includes seller results. See [definitions and coverage](docs/analytics.md#seller-returns-and-coverage).
 - **Roll chains**: same-order rolls and manual roll links, shown on strategy and lifecycle pages and summarised in Insights. Combined trades show the original roll steps with links to the surviving trade.
 - **Import digest**: after an import, what changed, new review issues, possible spreads and upcoming expiries. No AI model is used.
+
+## Weekly workflow and account statements
+
+Under **Dashboard → Reports**, open [Weekly exception review](docs/analytics.md#weekly-exception-review) to compare outstanding issues, check entries against a playbook and save a dated snapshot. Expand **Saved reviews → Frozen weekly review** to inspect the original results.
+
+[Account statements](docs/analytics.md#account-statements) shows net asset value (NAV) history from imported Change in NAV rows. The trade and cash sections alone cannot supply these figures.
+
+After upgrading, rebuild the journal in **Maintenance** to apply the new calendar and diagonal classification to existing trades. A projection rebuild is sufficient if the ledger is current. No database migration is required for these features.
 
 ## Reviewing changes
 

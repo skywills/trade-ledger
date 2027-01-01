@@ -595,7 +595,7 @@ describe("strategy grouping, closes and option lifecycle links", () => {
       const projection = groupStrategies(ledger, [], resolveId);
 
       expect(projection.strategies).toHaveLength(1);
-      expect(projection.strategies[0]?.type).toBe("custom");
+      expect(projection.strategies[0]?.type).toBe("short_call_diagonal");
       expect(projection.strategies[0]?.expiry).toBe("Mixed");
       expect(projection.strategies[0]?.expiryYear).toBeNull();
     }));

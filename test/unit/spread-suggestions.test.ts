@@ -216,11 +216,19 @@ describe("spread suggestion detector", () => {
     ]);
   });
 
-  it("skips unequal quantities and mixed expiries", () => {
+  it("pairs calendar and diagonal legs only after same-expiry suggestions", () => {
     expect(detect([shortPut, { ...longPut, quantity: "2" }])).toEqual([]);
-    expect(detect([shortPut, { ...longPut, expiry: "2026-05-15" }])).toEqual(
-      [],
-    );
+    const later = { ...longPut, expiry: "2026-05-15" };
+    expect(detect([shortPut, later])).toMatchObject([
+      { shape: "long_put_diagonal", expiry: "2026-04-17 / 2026-05-15" },
+    ]);
+    expect(
+      detect([{ ...later, strike: shortPut.strike }, shortPut]),
+    ).toMatchObject([{ shape: "long_put_calendar" }]);
+    expect(detect([shortPut, { ...later, putCall: "C" }])).toEqual([]);
+    expect(
+      detect([shortPut, { ...later, id: "later" }, longPut]),
+    ).toMatchObject([{ shape: "bull_put_spread" }]);
   });
 
   it("gives a contested leg to the closest opening and never reuses a strategy", () => {

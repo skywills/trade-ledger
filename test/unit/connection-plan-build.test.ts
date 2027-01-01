@@ -137,6 +137,6 @@ it("carries a plan on built suggestions", async () => {
   }
 });
 
-it("labels this algorithm version lifecycles-v20", () => {
-  expect(ALGORITHM_VERSION).toBe("lifecycles-v20");
+it("labels this algorithm version lifecycles-v21", () => {
+  expect(ALGORITHM_VERSION).toBe("lifecycles-v21");
 });

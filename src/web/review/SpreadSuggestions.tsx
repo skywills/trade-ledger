@@ -31,6 +31,7 @@ import "./spread-suggestions.css";
 type Action = "combine" | "dismiss";
 
 export interface SpreadSuggestionsProps {
+  target?: { key: string; expected: string | null };
   /** Refetches when this changes; pass the Review page's current build id. */
   reloadKey?: string | null | undefined;
   /** Called after a decision was recorded and the rebuild completed. */
@@ -106,6 +107,7 @@ type Plans = ReadonlyMap<string, MergePlan>;
  */
 export function SpreadSuggestions({
   reloadKey,
+  target,
   onChanged,
   onCount,
 }: SpreadSuggestionsProps) {
@@ -288,9 +290,18 @@ export function SpreadSuggestions({
         onRetry={reload}
       />
     );
-  if (state.suggestions.length === 0)
-    return error ? <p role="alert">{error}</p> : null;
-  const all = state.suggestions;
+  if (target?.expected && target.expected !== state.buildId)
+    return (
+      <p role="status">
+        The build changed. Open all review items for the current queue.
+      </p>
+    );
+  const all = target
+    ? state.suggestions.filter((s) => s.key === target.key)
+    : state.suggestions;
+  if (target && !all.length)
+    return <p role="status">This spread is no longer pending.</p>;
+  if (all.length === 0) return error ? <p role="alert">{error}</p> : null;
   const filtered = all.filter((item) =>
     filterKeys.every((key) => !filters[key] || filters[key] === item[key]),
   );

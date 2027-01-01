@@ -77,7 +77,9 @@ function reviewTrends(
     "mistake",
   ] as const;
   for (const json of store.db
-    .prepare("SELECT review_json FROM report_reviews ORDER BY rowid")
+    .prepare(
+      "SELECT json_remove(review_json,'$.weekly') FROM report_reviews ORDER BY rowid",
+    )
     .pluck()
     .iterate()) {
     const { review, savedAt } = SavedReview.parse(JSON.parse(String(json)));

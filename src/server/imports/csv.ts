@@ -6,7 +6,7 @@ import type {
   RawRow,
   SourceRef,
 } from "../../shared/domain.js";
-import { classifyFields } from "./classification.js";
+import { classifyFields, isNavStatement } from "./classification.js";
 import {
   buildFieldMap,
   canonicalizeHeader,
@@ -148,7 +148,12 @@ export function parseFlex(
     }
     rows.push({
       rowNumber,
-      section: kind === "cash" ? "StatementOfFunds" : null,
+      section:
+        kind === "cash"
+          ? "StatementOfFunds"
+          : isNavStatement(fields)
+            ? "ChangeInNAV"
+            : null,
       fields,
       kind,
       issues: rowIssues,

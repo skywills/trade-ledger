@@ -4,6 +4,50 @@ The dashboard lists accounts from the active build, including accounts without a
 
 A URL or API request with an explicit currency keeps that currency. If the build includes the currency but the chosen account has no activity in it, the dashboard explains the empty result. A currency absent from the entire build produces a validation error. Missing account IDs are included in All accounts and appear as empty transaction account cells.
 
+## Weekly exception review
+
+Open **Dashboard → Reports → Weekly exception review**. Choose any day in a Monday–Sunday week. The default uses the selected report week or the latest activity date. The panel uses the report account, currency and P&L basis. It evaluates strategies across all symbols, including when the main report uses lifecycles or narrower trade filters.
+
+1. Choose **Preview week** to inspect the current build. Use **Status** and **Exception type** to narrow the queue. The filters affect display only.
+2. Check missing trade notes, incomplete strategies, assignment links, upcoming and past expiries, pending connections and suggested spreads. A prior week with executions and no matching full-week review appears under **Missing review**. Open its link to review that week. A narrow symbol review does not clear a whole week.
+3. Set optional rules or choose **Load previous playbook** to reuse the latest saved rules for this account selection and currency up to the chosen week. Preview again after editing.
+4. Add weekly notes and choose **Save weekly snapshot**. History retains the assessed entries, results, rule version, queue and build. Reopening the report scope uses the current build. Expanding **Frozen weekly review** loads the original evidence. If another save or journal update invalidates the preview, preview again. Saving the same review again leaves one snapshot. Editing the notes creates a revision. Unsaved weekly notes stay separate by week, account, currency and basis while Reports remains mounted. Save before refreshing or leaving Reports.
+
+**Queue timing.** The queue uses current records. Choosing an older week changes the entry cohort and missing-review cutoff. It does not rewind holdings. Expiry reminders cover seven days from each account’s latest trade in the selected currency. A trade date is only an activity reference. It cannot establish statement completeness. Check freshness before acting. Only review issues attributable to this scope appear here. The full Review page also contains issues with no identifiable trade.
+
+**Comparison.** Stable item keys distinguish new and outstanding items from those that left the queue since the latest saved snapshot for the scope. This includes revisions saved in the same week. Spread and connection links open the specific suggestion from that build. Resolved means absent from the current queue. A regrouping or import exclusion can also remove an item. Suggested groupings remain optional and saving a snapshot never accepts them.
+
+**Playbooks.** Entries are strategies opened in the selected week. Results show the latest known P&L for closed entries on the selected basis. Open or missing outcomes stay unavailable. A rule version identifies a normalized set of settings. Repeated failures compare rule names under the same version against the latest reviewed week before the selected week. Multiple saves in one week cannot establish recurrence.
+
+| Rule | Evidence and result |
+| --- | --- |
+| Entry days to expiry | Check each option opening fill against its own expiry. Any leg outside the inclusive limits fails. Missing dates or no option legs yield unknown unless another leg already fails. |
+| Allowed setups | Match the recorded setup against the comma-separated list, ignoring case and extra spaces. An absent setup is unknown. |
+| Pre-entry thesis note | The journal checks the earliest effective nonempty note across the strategy and its merged legs. A missing note fails. Only a note dated before the opening day passes. Same-day and retrospective notes are unknown. The comparison uses the UTC note date and recorded trade day. It cannot verify the note's content or intent. |
+
+## Calendars and diagonals
+
+A two-leg option spread with distinct valid expiries, one underlying, the same right and multiplier and equal opposite quantities is a calendar when strikes match and a diagonal when they differ. Long or short describes the later-expiring leg. The strategy description shows both dates and the expiry field reads **Mixed**. Same-order groups and confirmed merges use the same classification.
+
+For separate orders, the detector first matches same-expiry combinations. It then looks for pairs among remaining legs opened on the same date in the same account and currency. If execution timestamps prove one leg fully closed before the other opened, the detector skips that calendar or diagonal. A partial exit or tied timestamp alone cannot rule out overlap. An individual strategy appears at most once. Confirm the proposed grouping in **Review**. Each contract keeps its own expiry and closing evidence. Mixed expiries do not qualify for the credit vertical cohort or a single-expiry spread loss estimate.
+
+## Account statements
+
+**Dashboard → Reports → Account statements** lists [IBKR Change in NAV](https://www.ibkrguides.com/reportingreference/reportguide/changeinnav_fq.htm) periods newest first. It uses the selected account across all statement dates and currencies. Statement rows can share a CSV with trades. They appear as summary rows in the import preview and never create executions.
+
+A synthetic CSV example follows. The example uses percentage points for the broker TWR field.
+
+```csv
+ClientAccountID,FromDate,ToDate,BaseCurrency,StartingValue,EndingValue,DepositsWithdrawals,MarkToMarket,Commissions,TWR
+DEMO,20260901,20260930,EUR,1000,1150,100,55,-5,5%
+```
+
+Include the account, period start and end dates, and both NAV values. Provide the base currency when available. A missing statement currency stays unknown. The report never converts transaction currency or calculates a return from realized P&L. The optional TWR is the reported percentage with or without a trailing percent sign.
+
+Unexplained change equals closing NAV minus opening NAV, net deposits and withdrawals, and the signed components shown under **Statement components**. The example has zero unexplained change. Missing net flows, unreadable components or a mix of mark-to-market and realized/unrealized modes leave the residual unavailable. Omitted or unrecognized columns can contribute to a residual. Inspect the source row before interpreting a difference.
+
+Identical parsed rows are shown once. Intersecting dates for an account and model are flagged and never added together. Rows with mismatched column counts, invalid accounts, dates or balances are excluded from calculations. Expand the invalid row count to inspect the source records. Rebuild after changing imports or exclusions. No live access or broker credentials are needed.
+
 ## Portfolio exposure
 
 Go to **Dashboard → Open Positions**. The expiry and risk board shows per-contract breakevens, outstanding opening cash and weekly totals. The portfolio panel reuses those quantities and opening amounts. It covers every holding in the selected account and currency, even when a symbol, asset class or underlying filter narrows the contracts table. The API returns one exposure summary per option currency in `GET /api/positions/board`.

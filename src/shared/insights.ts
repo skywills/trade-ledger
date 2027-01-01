@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AnalyticsQuerySchema } from "./analytics.js";
+import { Weekly, WeeklySave } from "./weekly.js";
 
 const Source = z.object({ importId: z.string(), rowNumber: z.number() });
 const Evidence = z.object({
@@ -141,6 +142,7 @@ export const ReviewInput = z
     buildId: z.string().min(1),
     filters: AnalyticsQuerySchema,
     notes: z.string().trim().max(10000),
+    weekly: WeeklySave.optional(),
     thesis: short,
     exit: short,
     mistake: short,
@@ -153,7 +155,8 @@ export const ReviewInput = z
   .refine(
     (r) =>
       Boolean(
-        r.notes ||
+        r.weekly ||
+          r.notes ||
           r.thesis ||
           r.exit ||
           r.mistake ||
@@ -166,6 +169,7 @@ export const SavedReview = z.object({
   id: z.string(),
   savedAt: z.string(),
   review: ReviewInput,
+  weekly: Weekly.optional(),
   closed: z.number(),
   pnl: z.string().nullable(),
   missing: z.number(),

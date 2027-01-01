@@ -573,6 +573,12 @@ function ImportForm({ listPage }: { listPage: number }) {
                   {preview.counts.lots} lot
                   {preview.counts.lots === 1 ? "" : "s"}
                 </span>{" "}
+                {preview.counts.summaries > 0 && (
+                  <span className="badge">
+                    {preview.counts.summaries} summary{" "}
+                    {preview.counts.summaries === 1 ? "row" : "rows"}
+                  </span>
+                )}{" "}
                 {preview.counts.cashTransactions > 0 && (
                   <span className="badge">
                     {preview.counts.cashTransactions} cash evidence row

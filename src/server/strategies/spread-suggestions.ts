@@ -12,7 +12,10 @@ import type {
   Projection,
   Strategy,
 } from "../../shared/domain.js";
-import { latestExecutionBound } from "../../shared/execution-chronology.js";
+import {
+  compareExecutionTime,
+  latestExecutionBound,
+} from "../../shared/execution-chronology.js";
 import { groupBy } from "../../shared/group-by.js";
 import { underlyingSymbol } from "../../shared/symbols.js";
 import { classifyLegs, signOf } from "./matching.js";
@@ -34,8 +37,16 @@ const SINGLE_LEG_TYPES: ReadonlySet<string> = new Set([
   "short_call",
 ]);
 
-/** Same-expiry shapes offered in this version; ratios and customs are not. */
+/** Recognized spreads and combinations; ratios and customs are not. */
 const SUGGESTED_SHAPES: ReadonlySet<string> = new Set([
+  "long_put_calendar",
+  "short_put_calendar",
+  "long_call_calendar",
+  "short_call_calendar",
+  "long_put_diagonal",
+  "short_put_diagonal",
+  "long_call_diagonal",
+  "short_call_diagonal",
   "bull_put_spread",
   "bear_put_spread",
   "bull_call_spread",
@@ -96,6 +107,8 @@ interface CandidateLeg {
   quantity: Decimal;
   netCash: Decimal;
   openedAt: number;
+  openings: Execution[];
+  fullExit: Execution[];
   executionKeys: string[];
 }
 
@@ -121,12 +134,13 @@ export function spreadSuggestionKey(strategyIds: readonly Id[]): string {
 
 function candidateLeg(
   strategy: Strategy,
-  openings: readonly Allocation[],
+  allocations: readonly Allocation[],
   executions: ReadonlyMap<string, Execution>,
 ): CandidateLeg | null {
   if (!SINGLE_LEG_TYPES.has(strategy.type)) return null;
   if (strategy.status === "unresolved" || strategy.openingDate === null)
     return null;
+  const openings = allocations.filter((a) => a.role === "open");
   const fills = openings
     .map((allocation) => ({
       allocation,
@@ -154,6 +168,11 @@ function candidateLeg(
     );
   const quantity = sum("quantity");
   if (quantity.isZero()) return null;
+  const closes = allocations.filter((a) => a.role === "close");
+  const flat = closes
+    .reduce((net, a) => net.plus(a.quantity), quantity)
+    .isZero();
+  const exits = closes.flatMap((a) => executions.get(a.executionKey) ?? []);
   const times = fills.map(({ execution }) =>
     execution ? latestExecutionBound(execution) : Number.NaN,
   );
@@ -166,6 +185,8 @@ function candidateLeg(
     instrument,
     quantity,
     netCash: sum("netCash"),
+    openings: fills.flatMap((f) => f.execution ?? []),
+    fullExit: flat && exits.length === closes.length ? exits : [],
     openedAt: times.some(Number.isNaN) ? Number.NaN : Math.min(...times),
     executionKeys: fills.map(({ allocation }) => allocation.executionKey),
   };
@@ -173,26 +194,25 @@ function candidateLeg(
 
 function candidateLegs(input: SpreadDetectionInput): CandidateLeg[] {
   const executions = new Map(input.executions.map((e) => [e.key, e]));
-  const openings = groupBy(
-    input.allocations.filter((allocation) => allocation.role === "open"),
+  const byStrategy = groupBy(
+    input.allocations,
     (allocation) => allocation.strategyId,
   );
   return input.strategies
     .map((strategy) =>
-      candidateLeg(strategy, openings.get(strategy.id) ?? [], executions),
+      candidateLeg(strategy, byStrategy.get(strategy.id) ?? [], executions),
     )
     .filter((leg): leg is CandidateLeg => leg !== null)
     .sort((a, b) => compareText(a.strategyId, b.strategyId));
 }
 
-/** Legs that could offset one another: same book, day, expiry and size. */
+/** Legs that could offset one another: same book, day and size. */
 function comparableKey(leg: CandidateLeg): string {
   return JSON.stringify([
     leg.account,
     leg.currency,
     leg.underlying,
     leg.openingDate,
-    leg.instrument.expiry,
     leg.instrument.multiplier,
     leg.quantity.abs().toFixed(),
   ]);
@@ -270,11 +290,32 @@ function compareCombinations(left: Combination, right: Combination): number {
   );
 }
 
+/** A tie or uncertain timestamp cannot prove that the trades were disjoint. */
+function exitedBefore(first: CandidateLeg, other: CandidateLeg) {
+  return (
+    first.fullExit.length > 0 &&
+    first.fullExit.every((close) =>
+      other.openings.every((open) => compareExecutionTime(close, open) === -1),
+    )
+  );
+}
+
 function selectCombinations(
   legs: readonly CandidateLeg[],
   dismissedKeys: ReadonlySet<string>,
+  mixed = false,
 ): Combination[] {
-  const ranked = [...pairsOf(legs), ...fourLegSetsOf(legs)]
+  const candidates = mixed
+    ? pairsOf(legs).filter(
+        ([a, b]) =>
+          a &&
+          b &&
+          a.instrument.expiry !== b.instrument.expiry &&
+          !exitedBefore(a, b) &&
+          !exitedBefore(b, a),
+      )
+    : [...pairsOf(legs), ...fourLegSetsOf(legs)];
+  const ranked = candidates
     .map(combinationOf)
     .filter(
       (combination): combination is Combination =>
@@ -301,7 +342,9 @@ function suggestionOf(combination: Combination): SpreadSuggestion {
     currency: first.currency,
     underlying: first.underlying,
     openingDate: first.openingDate,
-    expiry: first.instrument.expiry ?? "",
+    expiry: [...new Set(combination.legs.map((l) => l.instrument.expiry))]
+      .sort()
+      .join(" / "),
     premium: combination.legs
       .reduce((total, leg) => total.plus(leg.netCash), new Decimal(0))
       .toFixed(),
@@ -336,7 +379,7 @@ function compareSuggestions(
 
 /**
  * Proposes combinations of single-leg option strategies that together form a
- * recognised same-expiry shape. Pure and independent of input order; a
+ * recognised shape. Pure and independent of input order; a
  * strategy appears in at most one suggestion.
  */
 export function detectSpreadSuggestions(
@@ -344,7 +387,24 @@ export function detectSpreadSuggestions(
 ): SpreadSuggestion[] {
   const groups = groupBy(candidateLegs(input), comparableKey);
   return [...groups.values()]
-    .flatMap((legs) => selectCombinations(legs, input.dismissedKeys))
+    .flatMap((legs) => {
+      const matched = [
+        ...groupBy(legs, (l) => l.instrument.expiry).values(),
+      ].flatMap((group) => selectCombinations(group, input.dismissedKeys));
+      const used = new Set(
+        matched.flatMap((m) => m.legs.map((l) => l.strategyId)),
+      );
+      const remaining = legs.filter(
+        (l) =>
+          !used.has(l.strategyId) &&
+          l.instrument.expiry &&
+          l.instrument.expiry >= l.openingDate,
+      );
+      return [
+        ...matched,
+        ...selectCombinations(remaining, input.dismissedKeys, true),
+      ];
+    })
     .map(suggestionOf)
     .sort(compareSuggestions);
 }

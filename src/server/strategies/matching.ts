@@ -1,4 +1,5 @@
 import { Decimal } from "decimal.js";
+import { validDay } from "../../shared/analytics.js";
 import type { DecimalText, Instrument } from "../../shared/domain.js";
 
 export interface Leg {
@@ -109,6 +110,41 @@ export function classifyLegs(fills: readonly Leg[]): string {
 
   const underlying = legs[0]?.instrument.underlying ?? null;
   const expiry = legs[0]?.instrument.expiry ?? null;
+  if (legs.length === 2 && legs[1]?.instrument.expiry !== expiry) {
+    const [near, far] = [...legs].sort((a, b) =>
+      (a.instrument.expiry ?? "").localeCompare(b.instrument.expiry ?? ""),
+    );
+    if (
+      !near ||
+      !far ||
+      !underlying ||
+      sameInstrument(near.instrument, far.instrument) ||
+      !near.instrument.putCall ||
+      !near.instrument.multiplier ||
+      !new Decimal(near.instrument.multiplier).gt(0) ||
+      !new Decimal(near.quantity).plus(far.quantity).isZero() ||
+      !fills.every(
+        ({ instrument: i }) =>
+          i.assetClass === "OPT" &&
+          i.underlying === underlying &&
+          i.putCall === near.instrument.putCall &&
+          i.multiplier === near.instrument.multiplier &&
+          i.expiry &&
+          validDay(i.expiry) &&
+          i.strike &&
+          new Decimal(i.strike).gt(0),
+      )
+    )
+      return "custom";
+    const direction = signOf(far.quantity) > 0 ? "long" : "short";
+    const right = far.instrument.putCall === "P" ? "put" : "call";
+    const shape = new Decimal(near.instrument.strike ?? 0).eq(
+      far.instrument.strike ?? 0,
+    )
+      ? "calendar"
+      : "diagonal";
+    return [direction, right, shape].join("_");
+  }
   if (
     !fills.every(
       (leg) =>
