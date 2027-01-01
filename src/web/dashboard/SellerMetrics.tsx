@@ -3,9 +3,11 @@ import { formatCount, formatMoney } from "../../shared/money.js";
 import type {
   SellerAnalytics,
   SellerBucket,
+  SellerCohort,
   SellerSide,
 } from "../../shared/options.js";
 import { pnlClass, TableScroll } from "../components.js";
+import { Link } from "../navigation.js";
 import { rate } from "./KpiCards.js";
 
 type Reason = SellerAnalytics["coverage"]["exclusions"][number]["reason"];
@@ -23,7 +25,73 @@ const REASONS: Record<Reason, string> = {
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${formatCount(n)} ${n === 1 ? one : many}`;
 
+function tradeHref(id: string, buildId?: string | null) {
+  return `/strategies/${encodeURIComponent(id)}${buildId ? `?expectedBuildId=${encodeURIComponent(buildId)}` : ""}`;
+}
+function Cohort({
+  title,
+  group,
+  currency,
+  buildId,
+  description,
+}: {
+  title: string;
+  group: SellerCohort;
+  currency: string;
+  buildId?: string | null | undefined;
+  description: string;
+}) {
+  const money = (v: string | null) => formatMoney(v, currency);
+  return (
+    <article className="dashboard-panel">
+      <h4>
+        {title} · {group.trades}
+      </h4>
+      <p>{description}</p>
+      <p>
+        Opening credit {money(group.credit)} · P&amp;L {money(group.pnl)} (
+        {group.eligible} known) · Return {rate(group.returnPct)} on{" "}
+        {money(group.capital)} ({group.priced} of {group.trades} with known
+        capital and P&amp;L)
+      </p>
+      {group.trades > 0 && (
+        <details>
+          <summary>View trades</summary>
+          <TableScroll label={title}>
+            <table aria-label={title}>
+              <thead>
+                <tr>
+                  {["Trade", "Closed", "Credit", "P&L", "Capital"].map(
+                    (label) => (
+                      <th key={label}>{label}</th>
+                    ),
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {group.rows.map((r) => (
+                  <tr key={`${r.strategyId}-${r.unitId}`}>
+                    <td>
+                      <Link to={tradeHref(r.strategyId, buildId)}>
+                        {r.account} · {r.underlying} · {r.kind}
+                      </Link>
+                    </td>
+                    <td>{r.closed}</td>
+                    <td>{money(r.credit)}</td>
+                    <td>{money(r.pnl)}</td>
+                    <td>{money(r.capital)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
+        </details>
+      )}
+    </article>
+  );
+}
 function BucketTable({
+  buildId,
   title,
   first,
   note,
@@ -31,6 +99,7 @@ function BucketTable({
   currency,
   swatches = false,
 }: {
+  buildId?: string | null | undefined;
   title: string;
   first: string;
   note: string;
@@ -64,7 +133,24 @@ function BucketTable({
                   )}
                   {r.label}
                 </th>
-                <td>{formatCount(r.trades)}</td>
+                <td>
+                  {r.members?.length ? (
+                    <details>
+                      <summary>{formatCount(r.trades)}</summary>
+                      <ul>
+                        {r.members.map((m) => (
+                          <li key={`${m.strategyId}-${m.unitId}`}>
+                            <Link to={tradeHref(m.strategyId, buildId)}>
+                              {m.label}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : (
+                    formatCount(r.trades)
+                  )}
+                </td>
                 <td>{rate(r.winRatePct)}</td>
                 <td className={pnlClass(r.pnl)}>
                   {formatMoney(r.pnl, currency)}
@@ -149,10 +235,8 @@ function Coverage({ coverage }: { coverage: SellerAnalytics["coverage"] }) {
       </strong>{" "}
       {exclusions.length > 0 &&
         `Left out: ${exclusions.map((e) => `${formatCount(e.count)} ${REASONS[e.reason]}`).join("; ")}. `}
-      Only single-contract short puts and short calls are measured. Spreads and
-      other multi-leg strategies are excluded because their collateral is not
-      modelled, and covered calls are measured against notional, not the shares
-      held.
+      The single-leg totals use call notional. Linked covered calls also appear
+      below. Do not add their results twice.
     </p>
   );
 }
@@ -215,6 +299,7 @@ export function SellerMetrics({
               <h4>Outcome mix</h4>
               <OutcomeBar rows={data.outcomes} />
               <BucketTable
+                buildId={data.buildId}
                 title="Outcome mix"
                 first="How it closed"
                 rows={data.outcomes}
@@ -265,6 +350,7 @@ export function SellerMetrics({
             <article className="dashboard-panel">
               <h4>Days to expiry at open</h4>
               <BucketTable
+                buildId={data.buildId}
                 title="Days to expiry at open"
                 first="Days"
                 rows={data.dte}
@@ -275,6 +361,7 @@ export function SellerMetrics({
             <article className="dashboard-panel">
               <h4>Day of week opened</h4>
               <BucketTable
+                buildId={data.buildId}
                 title="Day of week opened"
                 first="Day"
                 rows={data.weekdays}
@@ -286,6 +373,24 @@ export function SellerMetrics({
         </>
       )}
       <Coverage coverage={data.coverage} />
+      {data.verticals && (
+        <Cohort
+          title="Credit verticals"
+          buildId={data.buildId}
+          currency={currency}
+          group={data.verticals}
+          description="Closed bull puts and bear calls. Return is realized P&L divided by strike width × multiplier × contracts less opening credit. Unverified protection and assignments have no risk estimate."
+        />
+      )}
+      {data.coveredCalls && (
+        <Cohort
+          title="Covered calls"
+          buildId={data.buildId}
+          currency={currency}
+          group={data.coveredCalls}
+          description="Option P&L only, divided by the allocated purchase cost of linked shares. Requires uninterrupted, unambiguous coverage. Repeated calls can reuse the same shares."
+        />
+      )}
     </section>
   );
 }

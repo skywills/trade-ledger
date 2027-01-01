@@ -4,6 +4,7 @@ import type { OptionAnalytics } from "../../shared/options.js";
 import { underlyingSymbol } from "../../shared/symbols.js";
 import { compareLifecycleTime } from "../lifecycles/chronology.js";
 import { shareAvailability } from "../lifecycles/share-availability.js";
+import { splitAmount } from "../strategies/allocation.js";
 import { validateLifecycle } from "../strategies/lifecycle.js";
 import { sellerAnalytics } from "./option-seller.js";
 import { closedStats, Money, sum } from "./performance.js";
@@ -146,14 +147,13 @@ function wheelRows(scope: AnalyticsScope): OptionAnalytics["wheels"] {
   });
 }
 
-function optionExecutions(scope: AnalyticsScope) {
+export function optionExecutions(scope: AnalyticsScope) {
   const options = scope.executions.filter(
     (e) => e.instrument.assetClass === "OPT",
   );
   // Lifecycle amounts are already sliced by resolveScope. A strategy filter
   // can still leave a shared fill whose cash belongs to several components.
-  const { unit, strategyType, underlying } = scope.query;
-  if (unit !== "strategy" || (!strategyType && !underlying)) return options;
+  if (scope.query.unit !== "strategy") return options;
   const ids = new Set(scope.selected.map((s) => s.id));
   const byExecution = groupBy(
     scope.snapshot.projection?.allocations ?? [],
@@ -165,20 +165,33 @@ function optionExecutions(scope: AnalyticsScope) {
     if (all.length === selected.length) return e;
     return {
       ...e,
+      commission:
+        e.commission === null
+          ? null
+          : sum(
+              splitAmount(e.commission, all)
+                .filter((part) => ids.has(part.strategyId))
+                .map((part) => part.amount),
+            ),
       quantity: sum(selected.map((a) => a.quantity)) ?? "0",
       netCash: sum(selected.map((a) => a.netCash)) ?? "0",
     };
   });
 }
 
+export function isShortTrade(e: Execution) {
+  return (
+    e.event === "trade" &&
+    (e.action === "open"
+      ? new Money(e.quantity).lt(0)
+      : e.action === "close" && new Money(e.quantity).gt(0))
+  );
+}
+
 export function optionAnalytics(scope: AnalyticsScope): OptionAnalytics {
   const options = optionExecutions(scope);
   const trades = options.filter((e) => e.event === "trade");
-  const short = trades.filter((e) =>
-    e.action === "open"
-      ? new Money(e.quantity).lt(0)
-      : e.action === "close" && new Money(e.quantity).gt(0),
-  );
+  const short = trades.filter(isShortTrade);
   const groups = groupBy(short, (e) => JSON.stringify(contract(e)));
   const premiums = [...groups.values()].flatMap((rows) => {
     const first = rows[0];

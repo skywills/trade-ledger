@@ -11,8 +11,15 @@ import { AppError } from "../../shared/errors.js";
 import { loadReviewIssues } from "../builds/read-model.js";
 import { activeBuildMeta } from "../builds/service.js";
 import { selectDecisionHistory } from "../decisions/history.js";
-import { appendDecision, decisionWatermark } from "../decisions/service.js";
+import { indexStrategyMetadata } from "../decisions/read.js";
+import {
+  appendDecision,
+  decisionWatermark,
+  effectiveDecisions,
+  readDecisions,
+} from "../decisions/service.js";
 import { groupReviewIssues } from "../review/group-issues.js";
+import { previewSpreads } from "../review/spread-preview.js";
 import type { Store } from "../storage/database.js";
 import { registerInsightRoutes } from "./routes-insights.js";
 
@@ -83,6 +90,9 @@ export async function registerReviewRoutes(
   store: Store,
 ): Promise<void> {
   registerInsightRoutes(app, store);
+  app.post("/api/review/spread-preview", (request) =>
+    previewSpreads(store, request.body),
+  );
   app.get("/api/review", async (request) => {
     const params = parsePageParams(request.query);
     const sort = parseSortSpec(
@@ -117,6 +127,50 @@ export async function registerReviewRoutes(
       active.buildId,
       active.stale,
     );
+  });
+
+  // One history scan for the entire selection, even across suggestion pages.
+  app.post("/api/review/spread-metadata", (request) => {
+    const parsed = z
+      .object({ strategyIds: z.array(z.string().min(1)).min(1) })
+      .safeParse(request.body);
+    if (!parsed.success)
+      throw new AppError("INVALID_INPUT", "Expected strategy IDs.", 400);
+    const { buildId } = activeBuildMeta(store);
+    const watermark = decisionWatermark(store);
+    const rows = indexStrategyMetadata(
+      parsed.data.strategyIds,
+      effectiveDecisions(readDecisions(store, watermark)),
+    );
+    return { buildId, watermark, legs: [...rows.values()] };
+  });
+
+  app.get("/api/review/spread-dismissals", () => {
+    const { buildId } = activeBuildMeta(store);
+    const lookup = store.db.prepare(
+      "SELECT description,opening_date FROM strategy_views WHERE build_id=? AND strategy_id=?",
+    );
+    const decisions = effectiveDecisions(
+      readDecisions(store, decisionWatermark(store)),
+    );
+    return decisions.reverse().flatMap((d) => {
+      const hash = d.payload.evidenceHash;
+      if (
+        d.kind !== "rejection" ||
+        typeof hash !== "string" ||
+        !hash.startsWith("strategy:SPREAD_CANDIDATE:")
+      )
+        return [];
+      const legs = d.strategyIds.map((id) => {
+        const row = lookup.get(buildId, id) as
+          | { description: string; opening_date: string | null }
+          | undefined;
+        return row
+          ? [row.description, row.opening_date].filter(Boolean).join(" · ")
+          : id;
+      });
+      return [{ id: d.id, sequence: d.sequence, evidenceHash: hash, legs }];
+    });
   });
 
   app.get("/api/decisions", async (request) => {

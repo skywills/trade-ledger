@@ -27,7 +27,10 @@ export type Preset = (typeof presets)[number];
 export interface DashboardQueryState {
   query: AnalyticsQuery;
   preset: Preset;
-  section: "performance" | "transactions";
+  section: "performance" | "transactions" | "compare" | "premiums";
+  comparison?: Partial<
+    Record<"dimension" | "left" | "right" | "minimum" | "rank", string>
+  >;
   detail: Record<string, string>;
   error: string | null;
   /** The period was not chosen: it is the view's default (Reports only). */
@@ -144,7 +147,22 @@ export function readDashboardQuery(
     preset,
     ...(implicitPeriod ? { implicitPeriod } : {}),
     section:
-      params.get("section") === "transactions" ? "transactions" : "performance",
+      params.get("section") === "premiums"
+        ? "premiums"
+        : params.get("section") === "transactions"
+          ? "transactions"
+          : params.get("section") === "compare"
+            ? "compare"
+            : "performance",
+    ...(params.get("section") === "compare"
+      ? {
+          comparison: Object.fromEntries(
+            ["dimension", "left", "right", "minimum", "rank"].flatMap((key) =>
+              params.get(key) ? [[key, params.get(key)]] : [],
+            ),
+          ),
+        }
+      : {}),
     detail:
       view === "analysis"
         ? detail
@@ -220,7 +238,12 @@ export function dashboardHref(
   if (!unstated) p.set("preset", state.preset);
   for (const [k, v] of Object.entries(state.query))
     if (v && !(unstated && (k === "from" || k === "to"))) p.set(k, v);
-  if (view === "analysis") p.set("section", state.section);
+  if (view === "analysis") {
+    p.set("section", state.section);
+    if (state.section === "compare")
+      for (const [key, value] of Object.entries(state.comparison ?? {}))
+        if (value) p.set(key, value);
+  }
   if (view === "analysis")
     for (const [k, v] of Object.entries(state.detail)) p.set(k, v);
   if (view === "open-positions")

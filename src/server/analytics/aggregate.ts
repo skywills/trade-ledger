@@ -110,7 +110,15 @@ export function aggregateScope(scope: AnalyticsScope): AnalyticsResponse {
         ? `value:${s.type}`
         : (scope.attribution.get(s.id)?.underlying ?? "__unknown__");
     return [...groupBy(scope.closed, key)]
-      .map(([k, rows]) => group(scope, k, bucketLabel(k), rows))
+      .map(([key, closed]) => {
+        // Drawdown starts at zero for each group and uses its own close dates.
+        const {
+          open: _open,
+          partiallyClosed: _partial,
+          ...stats
+        } = summarizePerformance({ ...scope, closed, currentOpen: [] });
+        return { key, label: bucketLabel(key), ...stats };
+      })
       .sort(byPnlDescending);
   };
   const unitTags = scope.tags;

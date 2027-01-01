@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { serializeAnalyticsCsv } from "../../src/server/analytics/csv.js";
+import { parseExportQuery } from "../../src/server/analytics/query.js";
+import { readAnalyticsSnapshot } from "../../src/server/analytics/snapshot.js";
 import {
   ALGORITHM_VERSION,
   activeProjection,
@@ -7,17 +10,20 @@ import {
 } from "../../src/server/builds/service.js";
 import {
   groupMergeInput,
+  notesInput,
   rejectionInput,
 } from "../../src/server/decisions/schemas.js";
 import {
   appendDecision,
   decisionWatermark,
+  readDecisions,
 } from "../../src/server/decisions/service.js";
 import {
   commitImport,
   previewImport,
 } from "../../src/server/imports/service.js";
 import { LEDGER_PARSER_VERSION } from "../../src/server/ledger/normalize.js";
+import { previewSpreads } from "../../src/server/review/spread-preview.js";
 import type { Store } from "../../src/server/storage/database.js";
 import { SPREAD_CANDIDATE } from "../../src/server/strategies/spread-suggestions.js";
 import type { Issue, Projection } from "../../src/shared/domain.js";
@@ -180,3 +186,174 @@ describe("spread suggestions through a projection build", () => {
       expect(rebuilt.allocations).toEqual(projection.allocations);
     }));
 });
+
+it("previews cross-month closed results and agrees with the rebuilt summary", async () => {
+  const { store, dispose } = await createTestStore();
+  try {
+    const bytes = buildExecutionTable([
+      leg("SHORT", { NetCash: "250", DateTime: "2026-09-03 10:00:01" }),
+      leg("LONG", { NetCash: "-100", Strike: "95", Quantity: "1" }),
+      leg("BUY", {
+        TradeDate: "2026-09-30",
+        DateTime: "2026-09-30 10:00:00",
+        Quantity: "1",
+        NetCash: "-50",
+        "Notes/Codes": "C",
+        FifoPnlRealized: "200",
+      }),
+      leg("SELL", {
+        TradeDate: "2026-10-01",
+        DateTime: "2026-10-01 10:00:00",
+        Strike: "95",
+        Quantity: "-1",
+        NetCash: "20",
+        "Notes/Codes": "C",
+        FifoPnlRealized: "-80",
+      }),
+    ]);
+    const imported = await previewImport(store, {
+      filename: "closed.csv",
+      bytes,
+      timezone: "UTC",
+    });
+    await commitImport(store, imported.id);
+    const initial = await builtProjection(store, "full");
+    const [chosenStrategyId, ...mergedStrategyIds] = strategyIdsOf(
+      suggestionsIn(initial)[0],
+    );
+    if (!chosenStrategyId) throw new Error("Missing suggestion");
+    const merge = { chosenStrategyId, mergedStrategyIds };
+    const input = {
+      expectedBuildId: activeProjection(store).buildId,
+      expectedWatermark: 0,
+      merges: [merge],
+    };
+    const impact = await previewSpreads(store, input);
+    expect(impact).toMatchObject([
+      {
+        account: "SIM-S",
+        currency: "USD",
+        before: { closed: 2, broker: "120", reconstructed: "120", singles: 1 },
+        after: {
+          closed: 1,
+          broker: "120",
+          reconstructed: "120",
+          verticals: 1,
+          singles: 0,
+        },
+        months: [{ month: "2026-09" }, { month: "2026-10" }],
+      },
+    ]);
+    expect(decisionWatermark(store)).toBe(0);
+    expect(activeProjection(store).buildId).toBe(input.expectedBuildId);
+    await appendDecision(store, groupMergeInput(merge), 0);
+    await expect(previewSpreads(store, input)).rejects.toMatchObject({
+      code: "STALE_INPUT",
+    });
+    const merged = await builtProjection(store, "projection");
+    expect(merged.strategies[0]?.brokerPnl).toBe(impact[0]?.after.broker);
+    const snapshot = readAnalyticsSnapshot(store);
+    const { csv } = serializeAnalyticsCsv(
+      snapshot,
+      parseExportQuery({
+        unit: "strategy",
+        basis: "broker",
+        currency: "USD",
+        dataset: "summary",
+        expectedBuildId: snapshot.buildId,
+      }),
+    );
+    expect(csv).toContain('"seller","verticals","pnl","120"');
+    expect(csv).toContain('"seller","verticals","capital","350"');
+  } finally {
+    await dispose();
+  }
+});
+
+it("commits carried text and merge together and retries once", () =>
+  withSeparateOrders(async (store, projection) => {
+    const [chosenStrategyId, ...mergedStrategyIds] = strategyIdsOf(
+      suggestionsIn(projection)[0],
+    );
+    if (!chosenStrategyId) throw Error("missing survivor");
+    const body = {
+      ...groupMergeInput({ chosenStrategyId, mergedStrategyIds }),
+      carriedNoteText: "carried",
+    };
+    await expect(
+      appendDecision(store, { ...body, supersedesId: "missing" }, 0),
+    ).rejects.toMatchObject({ code: "STALE_INPUT" });
+    expect(decisionWatermark(store)).toBe(0);
+    const saved = await appendDecision(store, body, 0);
+    expect(await appendDecision(store, body, 0)).toEqual(saved);
+    expect(saved.sequence).toBe(2);
+    await expect(
+      appendDecision(store, { ...body, carriedNoteText: "different" }, 2),
+    ).rejects.toMatchObject({ code: "STALE_INPUT" });
+    expect(readDecisions(store, 2)).toMatchObject([
+      {
+        kind: "notes",
+        payload: { strategyId: chosenStrategyId, text: "carried" },
+      },
+      { kind: "group_merge" },
+    ]);
+    expect(decisionWatermark(store)).toBe(2);
+  }));
+
+it("permits pending annotations but blocks pending grouping changes", () =>
+  withSeparateOrders(async (store, projection) => {
+    const [chosenStrategyId, ...mergedStrategyIds] = strategyIdsOf(
+      suggestionsIn(projection)[0],
+    );
+    if (!chosenStrategyId) throw Error("missing survivor");
+    const merge = { chosenStrategyId, mergedStrategyIds };
+    const input = {
+      expectedBuildId: activeProjection(store).buildId,
+      merges: [merge],
+    };
+    await appendDecision(
+      store,
+      notesInput({ strategyId: chosenStrategyId, text: "before" }),
+      0,
+    );
+    await expect(
+      previewSpreads(store, { ...input, expectedWatermark: 1 }),
+    ).resolves.toHaveLength(1);
+    await appendDecision(store, groupMergeInput(merge), 1);
+    await expect(
+      previewSpreads(store, { ...input, expectedWatermark: 2 }),
+    ).rejects.toMatchObject({ code: "STALE_INPUT" });
+  }));
+
+it("rolls back carried notes and grouping if imports changed since preview", () =>
+  withSeparateOrders(async (store, projection) => {
+    const [chosenStrategyId, ...mergedStrategyIds] = strategyIdsOf(
+      suggestionsIn(projection)[0],
+    );
+    if (!chosenStrategyId) throw Error("missing survivor");
+    const merge = { chosenStrategyId, mergedStrategyIds };
+    const expectedBuildId = activeProjection(store).buildId;
+    await previewSpreads(store, {
+      expectedBuildId,
+      expectedWatermark: 0,
+      merges: [merge],
+    });
+    const imported = await previewImport(store, {
+      filename: "additional.csv",
+      bytes: buildExecutionTable([leg("EXTRA", { Strike: "90" })]),
+      timezone: "UTC",
+    });
+    await commitImport(store, imported.id);
+    await expect(
+      appendDecision(
+        store,
+        {
+          ...groupMergeInput(merge),
+          expectedBuildId,
+          carriedNoteText: "carried",
+        },
+        0,
+      ),
+    ).rejects.toMatchObject({ code: "STALE_INPUT" });
+    expect(decisionWatermark(store)).toBe(0);
+  }));

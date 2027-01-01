@@ -131,8 +131,11 @@ function StepCard({
         {current ? (
           <strong>{label}</strong>
         ) : (
-          <Link to={strategyHref(step.strategyId)}>{label}</Link>
+          <Link to={strategyHref(step.ownerId ?? step.strategyId)}>
+            {label}
+          </Link>
         )}
+        {step.ownerId && <small> · Combined leg</small>}
         {current ? <span className="sr-only"> (this trade)</span> : null}
       </p>
       <p className="roll-muted">
@@ -192,7 +195,12 @@ function ChainFacts({ chain, basis }: { chain: Chain; basis: Basis }) {
           {chain.openLegs.map((leg, index) => (
             <span key={leg.strategyId}>
               {index ? ", " : ""}
-              <Link to={strategyHref(leg.strategyId)}>
+              <Link
+                to={strategyHref(
+                  chain.steps.find((s) => s.strategyId === leg.strategyId)
+                    ?.ownerId ?? leg.strategyId,
+                )}
+              >
                 {leg.contractLabel ?? "Open trade"}
               </Link>
             </span>
@@ -247,7 +255,7 @@ export function RollChainView({
             chain={chain}
             step={step}
             index={index}
-            current={step.strategyId === currentStrategyId}
+            current={(step.ownerId ?? step.strategyId) === currentStrategyId}
             labels={labels}
           />
         ))}
@@ -278,12 +286,19 @@ export function RollChain({
   const state = useStrategyRollChain(strategyId, expectedBuildId);
   if (state.status === "error")
     return <LoadError what="the roll chain" onRetry={state.reload} />;
+  const chains =
+    state.data?.chains ?? (state.data?.chain ? [state.data.chain] : []);
   return (
-    <RollChainView
-      chain={state.data?.chain ?? null}
-      currentStrategyId={strategyId}
-      basis={basis}
-    />
+    <>
+      {chains.map((chain) => (
+        <RollChainView
+          key={chain.id}
+          chain={chain}
+          currentStrategyId={strategyId}
+          basis={basis}
+        />
+      ))}
+    </>
   );
 }
 

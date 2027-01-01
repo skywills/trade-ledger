@@ -100,6 +100,7 @@ interface CandidateLeg {
 }
 
 interface Combination {
+  evidenceOrder: string;
   key: string;
   shape: string;
   legs: CandidateLeg[];
@@ -234,6 +235,20 @@ function combinationOf(legs: readonly CandidateLeg[]): Combination | null {
   const times = ordered.map((leg) => leg.openedAt);
   const strikes = ordered.map((leg) => new Decimal(leg.instrument.strike ?? 0));
   return {
+    // Registry UUIDs differ between fresh journals. Resolve economic ties
+    // from the opening evidence before resorting to the retained issue key.
+    evidenceOrder: JSON.stringify(
+      ordered
+        .map((l) =>
+          JSON.stringify([
+            l.instrument.symbol,
+            l.quantity.toFixed(),
+            l.netCash.toFixed(),
+            l.executionKeys,
+          ]),
+        )
+        .sort(),
+    ),
     key: spreadSuggestionKey(ordered.map((leg) => leg.strategyId)),
     shape,
     legs: ordered,
@@ -250,6 +265,7 @@ function compareCombinations(left: Combination, right: Combination): number {
   return (
     right.legs.length - left.legs.length ||
     left.width.comparedTo(right.width) ||
+    compareText(left.evidenceOrder, right.evidenceOrder) ||
     compareText(left.key, right.key)
   );
 }

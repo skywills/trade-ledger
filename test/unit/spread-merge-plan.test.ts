@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { request, requestJson } from "../../src/web/api.js";
+import { indexStrategyMetadata } from "../../src/server/decisions/read.js";
+import { requestJson } from "../../src/web/api.js";
 import { rebuildLifecycles } from "../../src/web/lifecycles/api.js";
 import {
   applySpreadDecisions,
@@ -9,7 +10,6 @@ import {
 } from "../../src/web/review/spread-api.js";
 import {
   countByShape,
-  fetchLegMetadata,
   fetchSuggestionMetadata,
   type LegMetadata,
   mergeDecisions,
@@ -19,7 +19,6 @@ import {
 
 vi.mock("../../src/web/api.js", async (original) => ({
   ...(await original<object>()),
-  request: vi.fn(),
   requestJson: vi.fn(),
 }));
 vi.mock("../../src/web/lifecycles/api.js", async (original) => ({
@@ -72,85 +71,68 @@ function metadata(...entries: LegMetadata[]): Map<string, LegMetadata> {
   return new Map(entries.map((entry) => [entry.strategyId, entry]));
 }
 
-// The mocked `request` skips schema parsing, so apply its default here.
-const page = (items: object[], total = items.length, pageNo = 1) => ({
-  items: items.map((item) => ({ strategyIds: [], ...item })),
-  page: pageNo,
-  pageSize: 100,
-  total,
-  buildId: null,
-  stale: false,
-});
-
 describe("leg metadata", () => {
-  it("reads the newest effective note and stop price for one strategy", async () => {
-    vi.mocked(request).mockResolvedValueOnce(
-      page([
+  it("uses the newest effective note and stop per leg and preserves empty legs", () => {
+    const rows = indexStrategyMetadata(
+      ["s", "empty"],
+      [
         {
           kind: "notes",
-          effective: false,
-          payload: { strategyId: "s", text: "superseded" },
+          strategyIds: [],
+          payload: { strategyId: "s", text: "old" },
         },
-        {
-          kind: "notes",
-          effective: true,
-          payload: { strategyId: "s", text: "newest" },
-        },
-        {
-          kind: "notes",
-          effective: true,
-          payload: { strategyId: "s", text: "older" },
-        },
+        { kind: "notes", strategyIds: ["s"], payload: { text: "newest" } },
         {
           kind: "stop_loss",
-          effective: true,
-          payload: { strategyId: "other", price: "9" },
-        },
-        {
-          kind: "stop_loss",
-          effective: true,
+          strategyIds: [],
           payload: { strategyId: "s", price: "1.50" },
         },
         {
-          kind: "group_merge",
-          effective: true,
-          payload: { chosenStrategyId: "s", mergedStrategyIds: ["t"] },
+          kind: "stop_loss",
+          strategyIds: [],
+          payload: { strategyId: "other", price: "9" },
         },
-      ]),
+      ],
     );
-    expect(await fetchLegMetadata("s")).toEqual({
+    expect(rows.get("s")).toEqual({
       strategyId: "s",
       notes: "newest",
       stopLoss: "1.50",
     });
-    expect(vi.mocked(request).mock.calls[0]?.[0]).toBe(
-      "/api/decisions?strategyId=s&pageSize=100&page=1",
-    );
-  });
-
-  it("reports nothing recorded as null and follows later pages", async () => {
-    vi.mocked(request)
-      .mockResolvedValueOnce(
-        page(
-          [{ kind: "manual_allocation", effective: true, payload: {} }],
-          2,
-          1,
-        ),
-      )
-      .mockResolvedValueOnce(page([], 2, 2));
-    expect(await fetchLegMetadata("s")).toEqual({
-      strategyId: "s",
+    expect(rows.get("empty")).toEqual({
+      strategyId: "empty",
       notes: null,
       stopLoss: null,
     });
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(rows.has("other")).toBe(false);
   });
-
+  it("rejects incomplete metadata before showing confirmation", async () => {
+    vi.mocked(requestJson).mockResolvedValue({
+      legs: [],
+      buildId: "b",
+      watermark: 4,
+    });
+    await expect(fetchSuggestionMetadata([view("a")])).rejects.toThrow(
+      "Missing spread leg",
+    );
+  });
   it("looks up every leg of every suggestion once", async () => {
-    vi.mocked(request).mockResolvedValue(page([]));
+    const legs = ["a-long", "a-short"].map((strategyId) => ({
+      strategyId,
+      notes: null,
+      stopLoss: null,
+    }));
+    vi.mocked(requestJson).mockResolvedValue({
+      legs,
+      buildId: "b",
+      watermark: 4,
+    });
     const found = await fetchSuggestionMetadata([view("a"), view("a")]);
-    expect([...found.keys()]).toEqual(["a-long", "a-short"]);
-    expect(request).toHaveBeenCalledTimes(2);
+    expect([...found.metadata.keys()]).toEqual(["a-long", "a-short"]);
+    expect(requestJson).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(requestJson).mock.calls[0]?.[3]).toEqual({
+      strategyIds: ["a-long", "a-short"],
+    });
   });
 });
 
@@ -209,12 +191,12 @@ describe("merge plan", () => {
     );
     expect(planNeedsNotice(plan)).toBe(true);
     const bodies = mergeDecisions(suggestion, plan, "req");
-    expect(bodies.map((body) => body.kind)).toEqual(["notes", "group_merge"]);
-    expect(bodies[0]).toMatchObject({
-      clientRequestId: "req:note",
-      strategyIds: ["a-long"],
-      payload: { strategyId: "a-long", text: plan.noteText },
-    });
+    expect(bodies).toEqual([
+      {
+        ...mergeDecision(suggestion, "req", "a-long"),
+        carriedNoteText: plan.noteText,
+      },
+    ]);
   });
 
   it("prefers the leg with a stop price over a leg with only a note", () => {

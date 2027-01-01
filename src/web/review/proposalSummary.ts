@@ -88,6 +88,8 @@ function partsFor(
     return [importRef(ref.importId), ` row ${row}`];
   };
   switch (proposal.kind) {
+    case "spread_dismissal_withdrawal":
+      return [["Withdrew spread dismissal ", ...evidence(p.evidenceHash)]];
     case "rejection":
       return [
         [...evidence(p.evidenceHash), p.reason ? ` · ${text(p.reason)}` : ""],

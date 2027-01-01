@@ -118,8 +118,8 @@ export function RollChainSummaryView({ summary }: { summary: ChainSummary }) {
           </div>
           <p className="roll-muted">
             A rolled trade is a whole closed chain; trades not rolled are closed
-            option trades outside any chain. Rolls inside a merged trade are not
-            counted.
+            option trades outside any chain. Rolls inside a combined trade use
+            the original legs.
           </p>
         </>
       )}

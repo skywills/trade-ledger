@@ -1,9 +1,11 @@
 import { validDay } from "../../shared/analytics.js";
 import type { Execution } from "../../shared/domain.js";
+import { compareExecutionTime } from "../../shared/execution-chronology.js";
 import { groupBy } from "../../shared/group-by.js";
 import {
   type SellerAnalytics,
   type SellerBucket,
+  type SellerCohort,
   SellerExclusionReasons,
   type SellerSide,
 } from "../../shared/options.js";
@@ -25,7 +27,12 @@ interface Slice {
 }
 
 interface Trade {
+  closed: string;
+  unitId: string;
+  strategyId: string;
+  label: string;
   right: "P" | "C";
+  contracts: Amount;
   credit: Amount;
   closeCash: Amount;
   /** Strike × multiplier × contracts: collateral for puts, notional for calls. */
@@ -188,7 +195,16 @@ function buildTrade(
     opens.map((s) => share(s, s.execution.proceeds)?.abs() ?? null),
   );
   return {
+    unitId: first.unitId,
+    strategyId: first.componentId,
+    closed: new Date(closed).toISOString().slice(0, 10),
+    label: [
+      first.execution.account,
+      instrument.symbol,
+      first.execution.date,
+    ].join(" · "),
     right: instrument.putCall === "C" ? "C" : "P",
+    contracts,
     credit: total(opens.map((s) => new Money(s.netCash))),
     closeCash: total(closes.map((s) => new Money(s.netCash))),
     base: new Money(instrument.strike ?? 0)
@@ -208,6 +224,255 @@ function buildTrade(
   };
 }
 
+type CohortRow = SellerCohort["rows"][number];
+const quantity = (rows: Slice[]) =>
+  total(rows.map((s) => new Money(s.quantity)));
+const flatByContract = (rows: Slice[]) =>
+  [...groupBy(rows, (s) => s.execution.instrument.key).values()].every((leg) =>
+    quantity(leg).isZero(),
+  );
+function cohort(rows: CohortRow[]): SellerCohort {
+  const priced = rows.filter((r) => r.capital !== null && r.pnl !== null);
+  const capital = sum(priced.map((r) => r.capital));
+  const result = sum(priced.map((r) => r.pnl));
+  return {
+    trades: rows.length,
+    eligible: rows.filter((r) => r.pnl !== null).length,
+    priced: priced.length,
+    credit: sum(rows.map((r) => r.credit)),
+    pnl: sum(rows.map((r) => r.pnl)),
+    capital,
+    returnPct:
+      capital && result ? percent(new Money(result), new Money(capital)) : null,
+    rows: rows.sort(
+      (a, b) =>
+        b.closed.localeCompare(a.closed) ||
+        a.strategyId.localeCompare(b.strategyId),
+    ),
+  };
+}
+
+const precedes = (left: Slice[], right: Slice[]) =>
+  left.every((a) =>
+    right.every((b) => compareExecutionTime(a.execution, b.execution) === -1),
+  );
+
+/** Buying protection and buying back shorts both increase the spare
+ * quantity. At a tie, only net fills from the same order or joint expiry.
+ * Independent orders must be safe even if the sells happened first. */
+function protectedThroughout(rows: Slice[]) {
+  const ordered = [...rows].sort(
+    (a, b) => compareExecutionTime(a.execution, b.execution) ?? 0,
+  );
+  let spare = new Money(0);
+  let start = 0;
+  while (start < ordered.length) {
+    const first = ordered[start];
+    if (!first) return false;
+    let end = start + 1;
+    for (; end < ordered.length; end++) {
+      const next = ordered[end];
+      if (!next) return false;
+      const a = first.execution,
+        b = next.execution;
+      if (a.event === "expiry" && b.event === "expiry" && a.date === b.date)
+        continue;
+      const order = compareExecutionTime(a, b);
+      if (order === -1) break;
+      if (order !== 0) return false;
+    }
+    const simultaneous = ordered.slice(start, end);
+    const batches = groupBy(simultaneous, (s) => {
+      const { brokerIds, event } = s.execution;
+      if (event === "expiry") return "expiry";
+      const id = brokerIds.BrokerageOrderID || brokerIds.IBOrderID;
+      return id ? `${s.role}:${id}` : `unpaired:${s.execution.key}`;
+    });
+    const changes = [...batches.values()].map(quantity);
+    if (spare.plus(total(changes.filter((n) => n.lt(0)))).lt(0)) return false;
+    spare = spare.plus(total(changes));
+    start = end;
+  }
+  return spare.isZero();
+}
+
+/** Calculate risk only when the long leg protects the short throughout.
+ * The payoff width is not a bound for an uncovered interval. */
+function vertical(scope: AnalyticsScope, rows: Slice[]): CohortRow | null {
+  const legs = [...groupBy(rows, (s) => s.execution.instrument.key).values()];
+  if (legs.length !== 2 || !flatByContract(rows)) return null;
+  const opens = rows.filter((s) => s.role === "open"),
+    closes = rows.filter((s) => s.role === "close");
+  const shorts = opens.filter((s) => new Money(s.quantity).lt(0)),
+    longs = opens.filter((s) => new Money(s.quantity).gt(0));
+  const short = shorts[0],
+    long = longs[0];
+  if (!short || !long || !quantity(shorts).eq(quantity(longs).neg()))
+    return null;
+  const a = short.execution.instrument,
+    b = long.execution.instrument;
+  if (
+    !a.underlying ||
+    a.underlying !== b.underlying ||
+    !a.putCall ||
+    a.putCall !== b.putCall ||
+    !a.expiry ||
+    a.expiry !== b.expiry ||
+    !a.multiplier ||
+    !b.multiplier ||
+    !new Money(a.multiplier).eq(b.multiplier) ||
+    !new Money(a.multiplier).gt(0) ||
+    !a.strike ||
+    !b.strike ||
+    !new Money(a.strike).gt(0) ||
+    !new Money(b.strike).gt(0)
+  )
+    return null;
+  const expiry = day(a.expiry);
+  if (
+    expiry === null ||
+    a.key === b.key ||
+    rows.some((s) => {
+      const negative =
+        (s.execution.instrument.key === a.key) === (s.role === "open");
+      const date = day(s.execution.date);
+      return (
+        s.execution.account !== short.execution.account ||
+        s.execution.instrument.assetClass !== "OPT" ||
+        date === null ||
+        date > expiry ||
+        new Money(s.quantity).isZero() ||
+        negative !== new Money(s.quantity).lt(0)
+      );
+    })
+  )
+    return null;
+  const width = new Money(a.strike)
+    .minus(b.strike)
+    .times(a.putCall === "P" ? 1 : -1);
+  const credit = new Money(sum(opens.map((s) => s.netCash)) ?? 0);
+  const risk = width.times(a.multiplier).times(quantity(longs)).minus(credit);
+  const closed = closes
+    .map((s) => s.execution.date)
+    .sort()
+    .at(-1);
+  if (
+    !closed ||
+    !inPeriod(closed, scope.query) ||
+    !credit.gt(0) ||
+    !width.gt(0)
+  )
+    return null;
+  const protectedPosition =
+    precedes(opens, closes) &&
+    protectedThroughout(rows) &&
+    rows.every((s) =>
+      ["trade", "expiry", "cash_settlement"].includes(s.execution.event),
+    );
+  return {
+    unitId: short.unitId,
+    strategyId: short.componentId,
+    account: short.execution.account,
+    underlying: a.underlying,
+    closed,
+    kind: a.putCall === "P" ? "Bull put" : "Bear call",
+    credit: credit.toFixed(),
+    capital: protectedPosition && risk.gt(0) ? risk.toFixed() : null,
+    pnl: tradePnl(scope, rows),
+  };
+}
+
+/** Conservative historical share cost for a linked call. Require an intact
+ * long stock lot and exclude simultaneous claims on those same shares. */
+function coveredCall(
+  scope: AnalyticsScope,
+  rows: Slice[],
+  siblings: Slice[],
+): CohortRow | null {
+  const opens = rows.filter((s) => s.role === "open");
+  const first = opens[0];
+  if (!first) return null;
+  const { instrument, account } = first.execution;
+  if (
+    instrument.assetClass !== "OPT" ||
+    instrument.putCall !== "C" ||
+    !instrument.underlying ||
+    !instrument.multiplier ||
+    !new Money(instrument.multiplier).gt(0) ||
+    rows.some(
+      (s) =>
+        !validDay(s.execution.date) ||
+        s.execution.account !== account ||
+        s.execution.currency !== first.execution.currency ||
+        (s.role === "open"
+          ? !new Money(s.quantity).lt(0)
+          : !new Money(s.quantity).gt(0)),
+    ) ||
+    !new Money(sum(opens.map((s) => s.netCash)) ?? 0).gt(0) ||
+    !flatByContract(rows)
+  )
+    return null;
+  const closed = rows
+    .map((s) => s.execution.date)
+    .sort()
+    .at(-1);
+  const start = opens.map((s) => s.execution.date).sort()[0];
+  if (!closed || !start || !inPeriod(closed, scope.query)) return null;
+  const stock = siblings.filter(
+    (s) =>
+      s.execution.instrument.assetClass === "STK" &&
+      s.execution.instrument.symbol === instrument.underlying &&
+      s.execution.account === account &&
+      s.execution.currency === first.execution.currency &&
+      s.execution.date <= closed,
+  );
+  if (
+    !stock.length ||
+    stock.some(
+      (s) =>
+        s.role !== "open" ||
+        !new Money(s.quantity).gt(0) ||
+        !validDay(s.execution.date) ||
+        s.execution.date >= start ||
+        !new Money(s.netCash).lt(0),
+    )
+  )
+    return null;
+  const needed = quantity(opens).abs().times(instrument.multiplier);
+  const held = quantity(stock);
+  if (held.lt(needed)) return null;
+  for (const [id, leg] of groupBy(siblings, (s) => s.componentId)) {
+    if (
+      id === first.componentId ||
+      !leg.some(
+        (s) =>
+          s.execution.instrument.putCall === "C" &&
+          s.role === "open" &&
+          new Money(s.quantity).lt(0),
+      )
+    )
+      continue;
+    if (!precedes(rows, leg) && !(flatByContract(leg) && precedes(leg, rows)))
+      return null;
+  }
+  return {
+    unitId: first.unitId,
+    strategyId: first.componentId,
+    account,
+    underlying: instrument.underlying,
+    closed,
+    kind: "Covered call",
+    credit: sum(opens.map((s) => s.netCash)) ?? "0",
+    pnl: tradePnl(scope, rows),
+    capital: text(
+      new Money(sum(stock.map((s) => s.netCash)) ?? 0)
+        .neg()
+        .times(needed)
+        .div(held),
+    ),
+  };
+}
+
 function collect(scope: AnalyticsScope) {
   const all = allSlices(scope);
   const legs = new Map<string, Set<string>>();
@@ -224,6 +489,57 @@ function collect(scope: AnalyticsScope) {
       s.execution.currency === currency &&
       (!account || s.execution.account === account),
   );
+  const verticalRows: CohortRow[] = [],
+    calls: CohortRow[] = [];
+  const components = groupBy(all, (s) => s.componentId);
+  for (const rows of components.values()) {
+    const first = rows[0];
+    if (
+      !first ||
+      legs.get(first.componentId)?.size !== 2 ||
+      !rows.every(
+        (s) =>
+          selected.has(s.unitId) &&
+          s.execution.currency === currency &&
+          (!account || s.execution.account === account),
+      )
+    )
+      continue;
+    const spread = vertical(scope, rows);
+    if (spread) verticalRows.push(spread);
+  }
+  const linked =
+    scope.query.unit === "lifecycle"
+      ? all
+      : allSlices({ ...scope, query: { ...scope.query, unit: "lifecycle" } });
+  // A strategy can span multiple lifecycles. Count only contracts whose
+  // lifecycle demonstrates coverage, and require the full trade to match.
+  const coveredContracts = new Map<string, Amount>();
+  const byCycle = groupBy(linked, (s) => s.unitId);
+  for (const rows of groupBy(linked, (s) =>
+    JSON.stringify([s.unitId, s.componentId]),
+  ).values()) {
+    const first = rows[0];
+    if (
+      !first ||
+      !selected.has(
+        scope.query.unit === "lifecycle" ? first.unitId : first.componentId,
+      ) ||
+      first.execution.currency !== currency ||
+      (account && first.execution.account !== account) ||
+      legs.get(first.componentId)?.size !== 1
+    )
+      continue;
+    const call = coveredCall(scope, rows, byCycle.get(first.unitId) ?? []);
+    if (call) {
+      calls.push(call);
+      const unit =
+        scope.query.unit === "lifecycle" ? first.unitId : first.componentId;
+      const key = JSON.stringify([unit, first.componentId]);
+      const contracts = quantity(rows.filter((s) => s.role === "open")).abs();
+      coveredContracts.set(key, contracts.plus(coveredContracts.get(key) ?? 0));
+    }
+  }
   const trades: Trade[] = [];
   const excluded = new Map<Reason, number>();
   const groups = groupBy(inScope, (s) =>
@@ -237,7 +553,7 @@ function collect(scope: AnalyticsScope) {
         s.execution.instrument.assetClass === "OPT" &&
         new Money(s.quantity).lt(0),
     );
-    const flat = total(slices.map((s) => new Money(s.quantity))).isZero();
+    const flat = flatByContract(slices);
     if (!sold || !closes.length || !flat) continue;
     const closeDate = closes.reduce(
       (latest, s) => (s.execution.date > latest ? s.execution.date : latest),
@@ -250,7 +566,15 @@ function collect(scope: AnalyticsScope) {
     if (reason) excluded.set(reason, (excluded.get(reason) ?? 0) + 1);
     else trades.push(buildTrade(scope, opens, closes, closed));
   }
-  return { trades, excluded };
+  return {
+    inScope,
+    components,
+    trades,
+    excluded,
+    verticals: cohort(verticalRows),
+    coveredCalls: cohort(calls),
+    coveredContracts,
+  };
 }
 
 function capture(trades: readonly Trade[]) {
@@ -269,6 +593,11 @@ function bucket(
   return {
     key,
     label,
+    members: trades.map(({ unitId, strategyId, label }) => ({
+      unitId,
+      strategyId,
+      label,
+    })),
     trades: trades.length,
     eligible: values.length,
     wins,
@@ -334,15 +663,18 @@ function rows<T extends { key: string; label: string; always?: boolean }>(
  * Closed single-leg short puts and calls in the selected scope. A trade is one
  * strategy component (within a lifecycle, in lifecycle mode) holding a single
  * option contract that was sold to open and is now flat; it is dated by its
- * last closing fill. Spreads and other multi-contract strategies are counted
- * as exclusions rather than guessed at.
+ * last closing fill. Credit verticals and eligible covered calls have separate
+ * measures and denominators.
  */
 export function sellerAnalytics(scope: AnalyticsScope): SellerAnalytics {
-  const { trades, excluded } = collect(scope);
+  const { trades, excluded, verticals, coveredCalls } = collect(scope);
   const kept = capture(trades);
   const unknownDte = trades.filter((t) => t.dte === null);
   const included = trades.length;
   return {
+    buildId: scope.snapshot.buildId,
+    verticals,
+    coveredCalls,
     total: bucket("all", "All", trades),
     puts: side(trades.filter((t) => t.right === "P")),
     calls: side(trades.filter((t) => t.right === "C")),
@@ -377,4 +709,36 @@ export function sellerAnalytics(scope: AnalyticsScope): SellerAnalytics {
       }),
     },
   };
+}
+
+/** Reuse the seller eligibility rules. Covered calls are a subset of singles.
+ * Vertical cash includes the protection leg, even on the broker P&L basis. */
+export function premiumComponents(scope: AnalyticsScope) {
+  const { trades, coveredContracts, verticals, inScope, components } =
+    collect(scope);
+  const completed = trades.map((t) => ({
+    date: t.closed,
+    kind:
+      t.right === "P"
+        ? "Short put"
+        : coveredContracts
+              .get(JSON.stringify([t.unitId, t.strategyId]))
+              ?.eq(t.contracts)
+          ? "Covered call"
+          : "Other short call",
+    credit: t.credit.toFixed(),
+    kept: t.credit.plus(t.closeCash).toFixed(),
+    pnl: t.pnl,
+  }));
+  for (const row of verticals.rows) {
+    const slices = components.get(row.strategyId) ?? [];
+    completed.push({
+      date: row.closed,
+      kind: row.kind,
+      credit: row.credit,
+      kept: sum(slices.map((s) => s.netCash)) ?? "0",
+      pnl: row.pnl,
+    });
+  }
+  return { completed, inScope };
 }

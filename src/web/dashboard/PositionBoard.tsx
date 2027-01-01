@@ -20,6 +20,7 @@ import { ErrorPanel, Loading, Money, TableScroll } from "../components.js";
 import { assetClassLabel } from "../labels.js";
 import { Link } from "../navigation.js";
 import { queryString, useResource } from "./api.js";
+import { ExposurePanel } from "./Exposure.js";
 import { contractLabel } from "./symbolLabel.js";
 
 /** Use exactly this meaning: the journal never closes a position by date. */
@@ -210,26 +211,37 @@ function RowCells({
   );
 }
 
+const GROUP_SIZE = 10;
 function GroupTable({
+  initiallyOpen,
   group,
   rows,
   data,
   sort,
   onSort,
 }: {
+  initiallyOpen: boolean;
   group: PositionBoardGroup;
   rows: PositionBoardRow[];
   data: PositionBoardResponse;
   sort: Sort;
   onSort: (key: PositionSortKey) => void;
 }) {
+  const [expanded, setExpanded] = useState(initiallyOpen);
+  const [limit, setLimit] = useState(GROUP_SIZE);
   const title = positionGroupTitle(group);
   const tag = positionWeekTag(group, data.asOf);
   return (
     <section className="position-group">
       <div className="position-group-heading">
         <h4>
-          {title}
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? "▾" : "▸"} {title}
+          </button>
           {tag && <span className="position-week-tag">{tag}</span>}
         </h4>
         <span className="dashboard-unit">
@@ -237,54 +249,79 @@ function GroupTable({
           {group.expired > 0 && ` · ${group.expired} expired`}
         </span>
       </div>
-      {group.totals.map((t) => (
-        <GroupTotals key={t.currency} totals={t} />
-      ))}
-      <TableScroll label={`${title} positions scroll`}>
-        <table aria-label={`${title} positions`}>
-          <thead>
-            <tr>
-              {POSITION_COLUMNS.map((c) => (
-                <th
-                  key={c.key}
-                  aria-sort={
-                    sort.key !== c.key
-                      ? "none"
-                      : sort.direction === "asc"
-                        ? "ascending"
-                        : "descending"
-                  }
-                >
-                  <button
-                    className="dashboard-sort"
-                    type="button"
-                    onClick={() => onSort(c.key)}
+      {expanded && (
+        <>
+          {group.totals.map((t) => (
+            <GroupTotals key={t.currency} totals={t} />
+          ))}
+          <TableScroll label={`${title} positions scroll`}>
+            <table aria-label={`${title} positions`}>
+              <thead>
+                <tr>
+                  {POSITION_COLUMNS.map((c) => (
+                    <th
+                      key={c.key}
+                      aria-sort={
+                        sort.key !== c.key
+                          ? "none"
+                          : sort.direction === "asc"
+                            ? "ascending"
+                            : "descending"
+                      }
+                    >
+                      <button
+                        className="dashboard-sort"
+                        type="button"
+                        onClick={() => onSort(c.key)}
+                      >
+                        {c.label} <span aria-hidden="true">↕</span>
+                      </button>
+                    </th>
+                  ))}
+                  <th>Strategies</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.slice(0, limit).map((row) => (
+                  <tr
+                    key={row.key}
+                    className={
+                      row.expired
+                        ? "position-row-expired"
+                        : row.expiringSoon
+                          ? "position-row-soon"
+                          : undefined
+                    }
                   >
-                    {c.label} <span aria-hidden="true">↕</span>
-                  </button>
-                </th>
-              ))}
-              <th>Strategies</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr
-                key={row.key}
-                className={
-                  row.expired
-                    ? "position-row-expired"
-                    : row.expiringSoon
-                      ? "position-row-soon"
-                      : undefined
-                }
-              >
-                <RowCells row={row} buildId={data.buildId} />
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableScroll>
+                    <RowCells row={row} buildId={data.buildId} />
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
+          {rows.length > GROUP_SIZE && (
+            <div className="action-row">
+              <span role="status">
+                Showing {Math.min(limit, rows.length)} of {rows.length}{" "}
+                contracts
+              </span>
+              {limit < rows.length && (
+                <button
+                  type="button"
+                  onClick={() => setLimit(limit + GROUP_SIZE)}
+                >
+                  Show more contracts
+                </button>
+              )}
+              {limit > GROUP_SIZE && (
+                <button type="button" onClick={() => setLimit(GROUP_SIZE)}>
+                  Show fewer contracts
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      )}
     </section>
   );
 }
@@ -303,6 +340,10 @@ export function PositionBoardView({
   const [sort, setSort] = useState<Sort>({ key: "expiry", direction: "asc" });
   const unattributed = data.unresolvedCount + data.unscopedUnresolvedCount;
   if (!data.rows.length && !unattributed) return null;
+  const nearest = data.groups
+    .filter((g) => g.weekEnd && g.weekEnd >= data.asOf)
+    .slice(0, 2);
+  if (!nearest.length) nearest.push(...data.groups.slice(-1));
   const sorted = sortPositionRows(data.rows, sort.key, sort.direction);
   const onSort = (key: PositionSortKey) =>
     setSort((s) => ({
@@ -381,7 +422,10 @@ export function PositionBoardView({
       )}
       {data.groups.map((group) => (
         <GroupTable
-          key={group.key}
+          key={JSON.stringify([data.buildId, data.filters, group.key])}
+          initiallyOpen={
+            data.rows.length <= GROUP_SIZE || nearest.includes(group)
+          }
           group={group}
           rows={sorted.filter((r) => r.expiryWeek === group.key)}
           data={data}
@@ -421,10 +465,25 @@ export function PositionBoard({
     );
   if (!remote.data) return null;
   return (
-    <PositionBoardView
-      data={remote.data}
-      refreshing={remote.refreshing}
-      {...(ignoredFilters ? { ignoredFilters } : {})}
-    />
+    <>
+      {!remote.refreshing &&
+        remote.data.exposure?.map((data) => (
+          <ExposurePanel
+            key={JSON.stringify([
+              data.currency,
+              remote.data?.filters.account,
+              remote.data?.buildId,
+            ])}
+            data={data}
+            account={remote.data?.filters.account}
+            buildId={remote.data?.buildId ?? null}
+          />
+        ))}
+      <PositionBoardView
+        data={remote.data}
+        refreshing={remote.refreshing}
+        {...(ignoredFilters ? { ignoredFilters } : {})}
+      />
+    </>
   );
 }

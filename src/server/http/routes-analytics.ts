@@ -3,6 +3,7 @@ import { aggregateAnalytics } from "../analytics/aggregate.js";
 import { serializeAnalyticsCsv } from "../analytics/csv.js";
 import { checkBuild, selectAnalyticsDetails } from "../analytics/details.js";
 import { performanceInsights } from "../analytics/insights.js";
+import { premiumReport } from "../analytics/premiums.js";
 import {
   invalid,
   parseAnalyticsQuery,
@@ -20,18 +21,21 @@ export async function registerAnalyticsRoutes(
     const q = parseAnalyticsQuery(request.query);
     return aggregateAnalytics(readAnalyticsSnapshot(store), q);
   });
-  app.get("/api/analytics/insights", (request) => {
-    const { expectedBuildId, ...raw } = request.query as Record<
-      string,
-      unknown
-    >;
+  function scoped(query: unknown) {
+    const { expectedBuildId, ...raw } = query as Record<string, unknown>;
     const q = parseAnalyticsQuery(raw);
     if (typeof expectedBuildId !== "string" || !expectedBuildId)
       invalid("Supply the expected build ID.");
     const snapshot = readAnalyticsSnapshot(store);
     checkBuild(snapshot, expectedBuildId);
-    return performanceInsights(store, resolveScope(snapshot, q));
-  });
+    return resolveScope(snapshot, q);
+  }
+  app.get("/api/analytics/insights", (request) =>
+    performanceInsights(store, scoped(request.query)),
+  );
+  app.get("/api/analytics/premiums", (request) =>
+    premiumReport(scoped(request.query)),
+  );
   app.get("/api/analytics/details", (request) => {
     const q = parseDetailQuery(request.query);
     return selectAnalyticsDetails(readAnalyticsSnapshot(store), q);

@@ -241,6 +241,19 @@ describe("spread suggestion detector", () => {
     expect(suggestions.map((s) => s.strategyIds)).toEqual([["lp-tight", "sp"]]);
   });
 
+  it("orders equally timed, equally wide candidates by contract evidence across registries", () => {
+    const choices = Array.from(
+      { length: 10 },
+      (_, i) =>
+        detect([
+          shortPut,
+          { ...longPut, id: `a${i}`, strike: "95" },
+          { ...longPut, id: `b${i}`, strike: "105" },
+        ])[0]?.shape,
+    );
+    expect(new Set(choices).size).toBe(1);
+  });
+
   it("offers the next best pairing once a suggestion is dismissed", () => {
     const specs = [
       shortPut,

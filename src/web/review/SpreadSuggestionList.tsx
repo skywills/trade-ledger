@@ -1,6 +1,8 @@
 import { formatMoney } from "../../shared/money.js";
+import type { SpreadImpact } from "../../shared/spread-impact.js";
 import { enumLabel } from "../labels.js";
 import { MergeNotice } from "./SpreadBulkCombine.js";
+import { SpreadImpactView } from "./SpreadImpactView.js";
 import {
   groupByUnderlying,
   legLabel,
@@ -12,6 +14,11 @@ import type { MergePlan } from "./spread-merge-plan.js";
 export interface SpreadSuggestionListProps {
   suggestions: readonly SpreadSuggestionView[];
   page: number;
+  perLeg?: boolean;
+  onPerLeg?: (enabled: boolean) => void;
+  impact?: SpreadImpact;
+  selected?: ReadonlySet<string>;
+  onSelect?: (key: string, checked: boolean) => void;
   /** Suggestion awaiting the user's confirmation to combine. */
   confirmingKey: string | null;
   /** Suggestion whose decision is being saved; disables every action. */
@@ -49,14 +56,36 @@ function SuggestionCard({
   const shape = enumLabel(suggestion.shape);
   const name = `${suggestion.underlying} ${shape}, opened ${suggestion.openingDate}`;
   return (
-    <li className="spread-suggestion">
+    <li className="spread-suggestion" data-confirming={confirming}>
       <p className="spread-suggestion-head">
+        {list.onSelect && (
+          <input
+            type="checkbox"
+            aria-label={`Select ${name}, ${suggestion.account}`}
+            disabled={busy || list.confirmingKey !== null}
+            checked={list.selected?.has(suggestion.key) ?? false}
+            onChange={(event) =>
+              list.onSelect?.(suggestion.key, event.target.checked)
+            }
+          />
+        )}
         <strong>{shape}</strong>
+        <span>
+          {suggestion.account} · {suggestion.currency}
+        </span>
         <span className="muted">Opened {suggestion.openingDate}</span>
       </p>
       <ul className="spread-suggestion-legs" aria-label={`Legs of ${name}`}>
         {suggestion.legs.map((leg) => (
-          <li key={leg.strategyId}>{legLabel(leg)}</li>
+          <li key={leg.strategyId}>
+            <a
+              href={`/strategies/${encodeURIComponent(leg.strategyId)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {legLabel(leg)}
+            </a>
+          </li>
         ))}
       </ul>
       <p className="spread-suggestion-premium">{premiumLabel(suggestion)}</p>
@@ -70,7 +99,23 @@ function SuggestionCard({
             {shape.toLowerCase()}? Their amounts are kept; only the grouping
             changes.
           </p>
-          <MergeNotice plan={list.confirmingPlan ?? null} />
+          {list.impact && <SpreadImpactView impact={list.impact} />}
+          {list.onPerLeg && (
+            <label>
+              <input
+                type="checkbox"
+                disabled={busy}
+                checked={list.perLeg ?? false}
+                onChange={(e) => list.onPerLeg?.(e.target.checked)}
+              />{" "}
+              Keep separate notes and stop prices per leg
+            </label>
+          )}
+          {list.perLeg ? (
+            <p>Each leg keeps its own editable notes and stop price.</p>
+          ) : (
+            <MergeNotice plan={list.confirmingPlan ?? null} />
+          )}
           <button
             type="button"
             disabled={busy}

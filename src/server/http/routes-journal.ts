@@ -36,7 +36,13 @@ import {
   readMergedMembers,
   readProjectionTagIndex,
 } from "../decisions/merged-metadata.js";
-import type { StrategyTagIndex } from "../decisions/read.js";
+import {
+  decisionWatermark,
+  effectiveDecisions,
+  indexStrategyMetadata,
+  readDecisions,
+  type StrategyTagIndex,
+} from "../decisions/read.js";
 import { readStrategyMetadata } from "../decisions/service.js";
 import type { Store } from "../storage/database.js";
 import {
@@ -318,6 +324,10 @@ export async function registerJournalRoutes(
     );
     const metadata = readStrategyMetadata(store, id);
     const mergedEntries = readMergedEntries(store, active.projection, id);
+    const members = readMergedMembers(store, active.projection).get(id);
+    const legRecords = members
+      ? readLegRecords(store, active.projection.watermark, id, members)
+      : [];
     return {
       strategy: {
         ...strategy,
@@ -328,9 +338,41 @@ export async function registerJournalRoutes(
       metadata,
       // Beside `metadata`, whose exact shape existing clients assert on.
       tags: tradeTags(readProjectionTagIndex(store, active.projection), id),
+      ...(legRecords.length ? { legRecords } : {}),
       ...(mergedEntries.length > 0 ? { mergedEntries } : {}),
       buildId: active.buildId,
       stale: active.stale,
     };
+  });
+}
+
+function readLegRecords(
+  store: Store,
+  watermark: number,
+  id: string,
+  members: readonly string[],
+) {
+  const ids = new Set([id, ...members]);
+  const history = readDecisions(store, decisionWatermark(store));
+  const merges = effectiveDecisions(
+    history.filter((d) => d.sequence <= watermark),
+  );
+  const metadata = indexStrategyMetadata([...ids], effectiveDecisions(history));
+  const labels = new Map<string, string>();
+  for (const d of merges) {
+    if (
+      d.kind !== "group_merge" ||
+      d.payload.chosenStrategyId !== id ||
+      !Array.isArray(d.payload.legRecords)
+    )
+      continue;
+    for (const leg of d.payload.legRecords) {
+      if (leg && ids.has(leg.strategyId) && typeof leg.label === "string")
+        labels.set(leg.strategyId, leg.label);
+    }
+  }
+  return [...metadata.values()].flatMap((row) => {
+    const label = labels.get(row.strategyId);
+    return label ? [{ ...row, label }] : [];
   });
 }

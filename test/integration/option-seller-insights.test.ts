@@ -83,6 +83,23 @@ it("serves option-seller metrics for imported short puts and counts spreads as e
         `/api/analytics/insights?currency=USD&unit=${unit}&expectedBuildId=${activeProjection(t.store).buildId}`,
       );
       expect(result.statusCode).toBe(200);
+      const url = `/api/analytics/premiums?currency=USD&unit=${unit}&from=2026-09-11&to=2026-09-11`;
+      expect((await t.app.inject(url)).statusCode).toBe(400);
+      expect(
+        (await t.app.inject(`${url}&expectedBuildId=old`)).statusCode,
+      ).toBe(409);
+      const premium = await t.app.inject(
+        `${url}&expectedBuildId=${activeProjection(t.store).buildId}`,
+      );
+      expect(premium.json().total).toMatchObject({
+        opening: "0",
+        buybacks: "-41",
+        commission: "-1",
+        net: "-41",
+        credit: "119",
+        kept: "78",
+        pnl: "78",
+      });
       const { seller } = result.json().options;
       // 119 ÷ (50 × 100), then × 365 ÷ 10 days
       expect(seller.puts).toMatchObject({

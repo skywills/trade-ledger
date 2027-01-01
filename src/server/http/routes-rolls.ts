@@ -12,9 +12,9 @@ import { invalid } from "../analytics/query.js";
 import { summarizeRollChains } from "../analytics/roll-chain-summary.js";
 import {
   buildRollChains,
-  chainForStrategy,
   chainsForLifecycle,
 } from "../analytics/roll-chains.js";
+import { withRollOrigins } from "../analytics/roll-origin.js";
 import {
   type AnalyticsSnapshot,
   readAnalyticsSnapshot,
@@ -55,7 +55,7 @@ export async function registerRollRoutes(
     const { expectedBuildId } = parseInput(DetailQuerySchema, query);
     const snapshot = readAnalyticsSnapshot(store);
     checkBuild(snapshot, expectedBuildId);
-    return { id, snapshot };
+    return { id, snapshot: withRollOrigins(store, snapshot) };
   };
 
   app.get(
@@ -68,9 +68,13 @@ export async function registerRollRoutes(
           `No strategy exists for id ${id} in the active build.`,
           404,
         );
+      const chains = buildRollChains(snapshot).filter((c) =>
+        c.steps.some((s) => (s.ownerId ?? s.strategyId) === id),
+      );
       return {
         ...provenance(snapshot),
-        chain: chainForStrategy(buildRollChains(snapshot), id),
+        chain: chains[0] ?? null,
+        ...(chains.length > 1 ? { chains } : {}),
       };
     },
   );
@@ -100,6 +104,6 @@ export async function registerRollRoutes(
       invalid(parsed.error.issues.map((issue) => issue.message).join(" "));
     const snapshot = readAnalyticsSnapshot(store);
     checkBuild(snapshot, parsed.data.expectedBuildId);
-    return summarizeRollChains(snapshot, parsed.data);
+    return summarizeRollChains(withRollOrigins(store, snapshot), parsed.data);
   });
 }

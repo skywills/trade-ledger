@@ -10,6 +10,7 @@ import {
   type PositionBoardTotals,
 } from "../../shared/positions.js";
 import { normalizeSymbol } from "../../shared/symbols.js";
+import { portfolioExposure } from "./exposure.js";
 import {
   type OpenPositionRow,
   type OpenPositionSelection,
@@ -72,8 +73,8 @@ function proRatedCash(
 }
 
 function expiryFacts(instrument: Instrument, asOf: string) {
-  const expiry =
-    instrument.expiry && validDay(instrument.expiry) ? instrument.expiry : null;
+  const raw = instrument.expiry?.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+  const expiry = raw && validDay(raw) ? raw : null;
   const daysToExpiry =
     expiry === null ? null : Math.round((dayMs(expiry) - dayMs(asOf)) / DAY_MS);
   return {
@@ -251,7 +252,7 @@ function rowOrder(a: PositionBoardRow, b: PositionBoardRow): number {
  * its expiry stays listed (flagged `expired`) until a closing or expiry event
  * is imported. No live prices, margin or valuation.
  */
-export function buildPositionBoard(
+function contractBoard(
   snapshot: AnalyticsSnapshot,
   query: Omit<PositionBoardQuery, "expectedBuildId">,
 ): PositionBoardResponse {
@@ -325,5 +326,26 @@ export function buildPositionBoard(
     expiringSoonCount: rows.filter((r) => r.expiringSoon).length,
     unresolvedCount: selection.unresolved.length,
     unscopedUnresolvedCount: selection.unscopedUnresolvedCount,
+  };
+}
+
+/** Portfolio coverage requires all legs and shares even when the contracts
+ * table is narrowed to an individual symbol, underlying or asset class. */
+export function buildPositionBoard(
+  snapshot: AnalyticsSnapshot,
+  query: Omit<PositionBoardQuery, "expectedBuildId">,
+): PositionBoardResponse {
+  const board = contractBoard(snapshot, query);
+  const { account, currency, asOf } = query;
+  const portfolio =
+    query.symbol || query.underlying || query.assetClass
+      ? contractBoard(snapshot, { account, currency, asOf })
+      : board;
+  return {
+    ...board,
+    exposure: portfolioExposure(
+      portfolio,
+      snapshot.projection?.strategies ?? [],
+    ),
   };
 }

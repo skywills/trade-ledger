@@ -90,6 +90,13 @@ const GroupMergeSchema = z.object({
   payload: z.object({
     chosenStrategyId: IdSchema,
     mergedStrategyIds: z.array(IdSchema).min(1),
+    legRecords: z
+      .array(
+        z.object({ strategyId: IdSchema, label: z.string().min(1).max(512) }),
+      )
+      .min(2)
+      .max(4)
+      .optional(),
   }),
 });
 
@@ -126,6 +133,15 @@ const ReinclusionSchema = z.object({
   ...CommonFields,
   payload: z.object({
     importId: IdSchema,
+  }),
+});
+
+const SpreadWithdrawalSchema = z.object({
+  ...CommonFields,
+  kind: z.literal("spread_dismissal_withdrawal"),
+  supersedesId: IdSchema,
+  payload: z.object({
+    evidenceHash: z.string().startsWith("strategy:SPREAD_CANDIDATE:"),
   }),
 });
 
@@ -196,6 +212,7 @@ export const DECISION_KINDS = [
   "import_exclusion",
   "import_inclusion",
   "rejection",
+  "spread_dismissal_withdrawal",
   "strategy_tags",
 ] as const;
 
@@ -219,6 +236,7 @@ export const DecisionInputSchema = z.discriminatedUnion("kind", [
   ExclusionSchema,
   ReinclusionSchema,
   RejectionSchema,
+  SpreadWithdrawalSchema,
   StrategyTagsSchema,
 ]);
 

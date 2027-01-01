@@ -1432,3 +1432,66 @@
   }
 }
 /* ==== Position board — end ==== */
+
+.dashboard-subtabs,
+.comparison .dashboard-panel-heading {
+  flex-wrap: wrap;
+}
+.comparison .dashboard-filter-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.comparison .dashboard-filter-row select {
+  min-width: 0;
+  width: 100%;
+}
+.comparison table {
+  font-variant-numeric: tabular-nums;
+}
+.comparison :is(th, td):not(:first-child) {
+  text-align: right;
+}
+.comparison th[scope="row"] {
+  color: inherit;
+  font-size: var(--text-sm);
+}
+.comparison th[aria-sort="descending"] {
+  color: var(--accent);
+}
+.comparison tr:first-child td {
+  font-weight: 600;
+}
+.comparison .dashboard-muted {
+  margin-top: var(--space-4);
+}
+
+.exposure details {
+  border-top: 1px solid var(--border);
+  padding: var(--space-3) 0;
+}
+.exposure summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: var(--space-2) 0;
+}
+.exposure .dashboard-panel-heading {
+  flex-wrap: wrap;
+}
+.exposure .dashboard-warning {
+  padding-inline-start: var(--space-6);
+}
+.exposure :is(input, label) {
+  max-width: 100%;
+  min-width: 0;
+}
+.exposure input[type="checkbox"] {
+  vertical-align: middle;
+}
+.exposure meter {
+  width: 5rem;
+}
+.exposure td {
+  font-variant-numeric: tabular-nums;
+}

@@ -213,6 +213,14 @@ export const StrategyDetailSchema = z.object({
   links: z.array(StrategyLinkSchema),
   metadata: StrategyMetadataSchema,
   mergedEntries: z.array(MergedEntrySchema).optional(),
+  legRecords: z
+    .array(
+      StrategyMetadataSchema.extend({
+        strategyId: z.string(),
+        label: z.string(),
+      }),
+    )
+    .optional(),
   buildId: z.string().nullable(),
   stale: z.boolean(),
 });

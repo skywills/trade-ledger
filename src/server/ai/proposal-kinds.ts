@@ -18,4 +18,5 @@ export const UNSUPPORTED_PROPOSAL_KINDS = [
   "group_split",
   "lifecycle_valuation",
   "rejection",
+  "spread_dismissal_withdrawal",
 ] as const;

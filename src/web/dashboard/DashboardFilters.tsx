@@ -183,7 +183,10 @@ export function DashboardFilters({ state, view, data }: FilterProps) {
             <select
               value={state.preset}
               onChange={(e) => {
-                const p = new URLSearchParams({ section: state.section });
+                const p = new URLSearchParams({
+                  section: state.section,
+                  ...state.comparison,
+                });
                 p.set("preset", e.target.value);
                 for (const [k, v] of Object.entries(state.query))
                   if (v && k !== "from" && k !== "to") p.set(k, v);

@@ -1,6 +1,7 @@
 import { Decimal as DecimalJs } from "decimal.js";
 import { z } from "zod";
 import { validDay } from "./analytics.js";
+import { ExposureSchema } from "./exposure.js";
 import { formatCount } from "./money.js";
 
 const Day = z.string().refine(validDay, "Use a valid YYYY-MM-DD date.");
@@ -124,6 +125,7 @@ export const PositionBoardResponseSchema = z.object({
   /** Ordered by expiry week; the no-expiry group is last. */
   groups: z.array(PositionBoardGroupSchema),
   rows: z.array(PositionBoardRowSchema),
+  exposure: z.array(ExposureSchema).optional(),
   expiredCount: z.number().int().nonnegative(),
   expiringSoonCount: z.number().int().nonnegative(),
   /** Holdings that could not be attributed to one account and contract. */

@@ -8,10 +8,20 @@ import type { MergedEntryView } from "../api.js";
  */
 export function MergedEntries({
   entries,
+  editableLegs,
 }: {
   entries: readonly MergedEntryView[] | undefined;
+  editableLegs?: readonly { strategyId: string }[] | undefined;
 }) {
-  if (!entries?.length) return null;
+  const visible = entries?.flatMap((entry) => {
+    if (!editableLegs?.some((leg) => leg.strategyId === entry.strategyId))
+      return [entry];
+    // The leg editor already shows the note and stop, but not its original labels.
+    return allLabels(entry.tags).length
+      ? [{ ...entry, notes: null, stopLoss: null }]
+      : [];
+  });
+  if (!visible?.length) return null;
   return (
     <section
       className="card strategy-notes"
@@ -23,7 +33,7 @@ export function MergedEntries({
         Recorded before these trades were combined into this one.
       </p>
       <ul>
-        {entries.map((entry) => (
+        {visible.map((entry) => (
           <li key={entry.strategyId}>
             {entry.notes !== null && <p>{entry.notes}</p>}
             {entry.stopLoss !== null && <p>Stop price: {entry.stopLoss}</p>}

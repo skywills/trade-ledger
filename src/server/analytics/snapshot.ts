@@ -14,6 +14,7 @@ export interface AnalyticsSnapshot {
   projection: Projection | null;
   ledger: LedgerSnapshot | null;
   /** Per-strategy tags at the build's decision watermark; absent without a build. */
+  rollOrigins?: { projection: Projection; owners: ReadonlyMap<string, string> };
   strategyTags?: ReadonlyMap<string, TradeTags>;
 }
 export function readAnalyticsSnapshot(

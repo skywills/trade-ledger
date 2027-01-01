@@ -96,7 +96,9 @@ export function summarizeRollChains(
   const currency = query.currency ?? currencies[0] ?? null;
   const allChains = buildRollChains(snapshot);
   const chained = new Set(
-    allChains.flatMap((c) => c.steps.map((step) => step.strategyId)),
+    allChains.flatMap((c) =>
+      c.steps.map((step) => step.ownerId ?? step.strategyId),
+    ),
   );
   const chains = allChains.filter(
     (c) =>

@@ -22,6 +22,7 @@ import { Link, useQuery } from "../navigation.js";
 import { AskAgent, PastAnalyses } from "./AgentReview.js";
 import { DecisionEditor } from "./DecisionEditor.js";
 import { DecisionHistory } from "./DecisionHistory.js";
+import { DismissedSpreads } from "./DismissedSpreads.js";
 import { SpreadSuggestions } from "./SpreadSuggestions.js";
 import { SPREAD_CANDIDATE } from "./spread-api.js";
 
@@ -107,6 +108,14 @@ function ReviewQueue() {
       <SpreadSuggestions
         reloadKey={remote.data?.buildId}
         onCount={setSpreadCount}
+        onChanged={() => {
+          remote.reload();
+          connections.reload();
+          journal.reload();
+        }}
+      />
+      <DismissedSpreads
+        key={remote.data?.buildId}
         onChanged={() => {
           remote.reload();
           connections.reload();

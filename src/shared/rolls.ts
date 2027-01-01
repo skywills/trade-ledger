@@ -7,9 +7,7 @@ import { z } from "zod";
  * Sign convention: every cash amount keeps the ledger sign, so a positive
  * value is a credit received and a negative value is a debit paid.
  *
- * Known limit: a `group_merge` correction collapses both ends of a roll into
- * one strategy, the link becomes a self-link and is dropped, so rolls inside a
- * merged strategy are not reported here.
+ * Step IDs refer to the original legs. ownerId points to a current merged trade.
  */
 const Amount = z
   .string()
@@ -72,6 +70,7 @@ export const RollHopSchema = z.object({
 export type RollHop = z.infer<typeof RollHopSchema>;
 
 export const RollStepSchema = z.object({
+  ownerId: z.string().optional(),
   strategyId: z.string(),
   description: z.string(),
   type: z.string(),
@@ -129,6 +128,7 @@ const Provenance = {
 export const StrategyRollChainResponseSchema = z.object({
   ...Provenance,
   chain: RollChainSchema.nullable(),
+  chains: z.array(RollChainSchema).optional(),
 });
 export type StrategyRollChainResponse = z.infer<
   typeof StrategyRollChainResponseSchema

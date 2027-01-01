@@ -232,14 +232,27 @@ export function StrategyDetail({ id }: { id: string }) {
             <section className="card">
               <h3>Notes and risk</h3>
               <dl>
-                <dt>Notes</dt>
-                <dd data-testid="strategy-notes">
-                  {detail.data?.metadata.notes ?? "—"}
-                </dd>
-                <dt>Stop loss</dt>
-                <dd data-testid="strategy-stop-loss">
-                  {detail.data?.metadata.stopLoss ?? "—"}
-                </dd>
+                {detail.data?.legRecords?.length ? (
+                  detail.data.legRecords.map((leg) => (
+                    <div key={leg.strategyId}>
+                      <dt>{leg.label}</dt>
+                      <dd>
+                        Stop {leg.stopLoss ?? "—"} · {leg.notes ?? "No note"}
+                      </dd>
+                    </div>
+                  ))
+                ) : (
+                  <>
+                    <dt>Notes</dt>
+                    <dd data-testid="strategy-notes">
+                      {detail.data?.metadata.notes ?? "—"}
+                    </dd>
+                    <dt>Stop loss</dt>
+                    <dd data-testid="strategy-stop-loss">
+                      {detail.data?.metadata.stopLoss ?? "—"}
+                    </dd>
+                  </>
+                )}
                 <dt>Reasons</dt>
                 <dd>
                   {strategy.reasons.length > 0
@@ -372,14 +385,36 @@ export function StrategyDetail({ id }: { id: string }) {
         ) : null}
       </div>
 
-      <StrategyNotes
-        key={id}
-        strategyId={id}
-        notes={detail.data?.metadata.notes ?? null}
-        stopLoss={detail.data?.metadata.stopLoss ?? null}
-        onSaved={detail.reload}
+      {detail.data?.legRecords?.length ? (
+        <section aria-label="Leg notes and stops">
+          <h3>Leg notes and stops</h3>
+          {detail.data.legRecords.map((leg) => (
+            <details key={leg.strategyId}>
+              <summary>
+                {leg.label} · Stop {leg.stopLoss ?? "—"}
+              </summary>
+              <StrategyNotes
+                strategyId={leg.strategyId}
+                notes={leg.notes}
+                stopLoss={leg.stopLoss}
+                onSaved={detail.reload}
+              />
+            </details>
+          ))}
+        </section>
+      ) : (
+        <StrategyNotes
+          key={id}
+          strategyId={id}
+          notes={detail.data?.metadata.notes ?? null}
+          stopLoss={detail.data?.metadata.stopLoss ?? null}
+          onSaved={detail.reload}
+        />
+      )}
+      <MergedEntries
+        entries={detail.data?.mergedEntries}
+        editableLegs={detail.data?.legRecords}
       />
-      <MergedEntries entries={detail.data?.mergedEntries} />
       <StrategyTags
         key={`tags-${id}`}
         strategyId={id}

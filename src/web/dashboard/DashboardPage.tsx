@@ -18,6 +18,7 @@ import { DetailTable } from "./DetailTable.js";
 import { ExportButton } from "./ExportButton.js";
 import { Income } from "./Income.js";
 import { Insights } from "./Insights.js";
+import { useIncome } from "./income-api.js";
 import { Overview } from "./Overview.js";
 import { PositionBoard } from "./PositionBoard.js";
 import {
@@ -89,8 +90,59 @@ export function DashboardPage({
 }) {
   const { search } = useLocation();
   const state = readDashboardQuery(search, view, localToday());
-  const remote = useAnalytics(state.query, !state.error);
-  const data = remote.status === "ready" ? remote.data : null;
+  const income = view === "income";
+  // The analytics endpoint accepts traded currencies only. Let the cash
+  // endpoint own the Income selection, including cash-only accounts.
+  const { currency, account, from, to } = state.query;
+  const remote = useAnalytics(
+    income ? { ...state.query, currency: undefined } : state.query,
+    !state.error,
+  );
+  const trades = remote.status === "ready" ? remote.data : null;
+  const selected = currency ?? trades?.filters.currency;
+  const cash = useIncome(
+    { account, currency: selected ?? undefined, from, to },
+    income && !!trades?.buildId && !remote.refreshing,
+  );
+  const data =
+    income && trades && cash.data && !cash.refreshing
+      ? {
+          ...trades,
+          filters: {
+            ...trades.filters,
+            currency: selected ?? cash.data.options.currencies[0],
+          },
+          options: {
+            ...trades.options,
+            accounts: [
+              ...new Set([
+                ...trades.options.accounts,
+                ...cash.data.options.accounts,
+              ]),
+            ].sort(),
+            currencies: [
+              ...new Set([
+                ...trades.options.currencies,
+                ...cash.data.options.currencies,
+              ]),
+            ].sort(),
+          },
+        }
+      : trades;
+  const tradeQuery =
+    income && trades
+      ? {
+          ...state.query,
+          currency:
+            currency && trades.options.currencies.includes(currency)
+              ? currency
+              : undefined,
+          account:
+            account && trades.options.accounts.includes(account)
+              ? account
+              : undefined,
+        }
+      : state.query;
   // While a refetch is in flight `data` is the previous scope's result: fine
   // to keep on screen, never to derive the next URL from.
   const settled = remote.refreshing ? null : data;
@@ -134,7 +186,7 @@ export function DashboardPage({
   const openingLatest =
     latest !== null || (remote.refreshing && openedLatest === periodKey);
   const openPositions = view === "open-positions";
-  const income = view === "income";
+
   // Cash rows are not trades: trade-only figures and exports do not apply.
   const tradeFigures = !openPositions && !income;
   const exportDataset =
@@ -165,6 +217,7 @@ export function DashboardPage({
     data && openPositions
       ? DetailQuerySchema.safeParse({
           ...data.filters,
+          pageSize: 10,
           ...state.detail,
           kind: "strategies",
           scope: "current-open",
@@ -228,7 +281,10 @@ export function DashboardPage({
         ).map((v) => (
           <Link
             key={v}
-            to={dashboardHref(v, v === view ? state : { ...state, detail: {} })}
+            to={dashboardHref(
+              v,
+              v === view ? state : { ...state, query: tradeQuery, detail: {} },
+            )}
             aria-current={view === v ? "page" : undefined}
           >
             {v === "overview"
@@ -368,18 +424,7 @@ export function DashboardPage({
                   <p className="dashboard-muted">
                     Income follows the account, currency and date filters only.
                   </p>
-                  <Income
-                    query={{
-                      ...(data.filters.account
-                        ? { account: data.filters.account }
-                        : {}),
-                      ...(data.filters.currency
-                        ? { currency: data.filters.currency }
-                        : {}),
-                      ...(data.filters.from ? { from: data.filters.from } : {}),
-                      ...(data.filters.to ? { to: data.filters.to } : {}),
-                    }}
-                  />
+                  <Income remote={cash} />
                 </>
               ) : view === "insights" ? (
                 <Insights data={data} refresh={refreshAnalytics} />

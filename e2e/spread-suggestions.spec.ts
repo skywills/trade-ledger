@@ -137,7 +137,9 @@ test("separately ordered legs are suggested, combined and journaled as one sprea
   await section
     .getByRole("button", { name: `Combine into one trade: ${name}` })
     .click();
-  await section.getByRole("button", { name: `Confirm combine: ${name}` }).click();
+  await section
+    .getByRole("button", { name: `Confirm combine: ${name}` })
+    .click();
   await expect(section).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
 
@@ -198,7 +200,7 @@ test("a dismissed suggestion disappears and leaves both trades as they were", as
 async function record(
   request: APIRequestContext,
   origin: string,
-  kind: "notes" | "stop_loss",
+  kind: "notes" | "stop_loss" | "strategy_tags",
   strategyId: string,
   payload: Record<string, string>,
 ) {
@@ -211,7 +213,11 @@ async function record(
       sources: [],
       strategyIds: [strategyId],
       supersedesId: null,
-      payload: { strategyId, ...payload },
+      payload: {
+        strategyId,
+        ...(kind === "strategy_tags" ? { tags: [], mistakes: [] } : {}),
+        ...payload,
+      },
     },
   });
   expect(response.status()).toBe(201);
@@ -225,7 +231,9 @@ test("notes and stop prices on the legs are carried into the combined trade", as
   await importLegs(request, baseURL, "NOTED");
   const { first, second } = await onlySuggestion(request, "NOTED");
   await record(request, baseURL, "notes", first, { text: "first leg thesis" });
-  await record(request, baseURL, "notes", second, { text: "second leg thesis" });
+  await record(request, baseURL, "notes", second, {
+    text: "second leg thesis",
+  });
   await record(request, baseURL, "stop_loss", second, { price: "3.10" });
   await record(request, baseURL, "stop_loss", first, { price: "0.40" });
 
@@ -243,7 +251,9 @@ test("notes and stop prices on the legs are carried into the combined trade", as
   await expect(notice).toContainText("second leg thesis");
   await expect(notice).toContainText("Stop price 3.10");
   await expect(notice).not.toContainText("first leg thesis");
-  await section.getByRole("button", { name: `Confirm combine: ${name}` }).click();
+  await section
+    .getByRole("button", { name: `Confirm combine: ${name}` })
+    .click();
   await expect(section).toHaveCount(0);
 
   const combined = await strategiesById(request, [first, second]);
@@ -302,4 +312,208 @@ test("combine all confirms the counts and rebuilds once", async ({
   expect(
     (await strategiesById(request, legIds)).map((item) => item.type),
   ).toEqual(["bull_put_spread", "bull_put_spread"]);
+});
+
+test("undo a retained dismissal after rebuilding", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await importLegs(request, baseURL, "RESTORE");
+  await page.goto("/review");
+  await page.getByRole("button", { name: /Not a spread: RESTORE/ }).click();
+  const undo = page
+    .getByRole("listitem")
+    .filter({ hasText: "RESTORE" })
+    .getByRole("button", { name: "Undo dismissal" });
+  await expect(undo).toBeVisible();
+  await importLegs(request, baseURL, "OTHER");
+  await page.reload();
+  const active = await (
+    await request.get("/api/review/spread-dismissals")
+  ).json();
+  const dismissal = active.find((row: { legs: string[] }) =>
+    row.legs.some((leg) => leg.includes("RESTORE")),
+  );
+  const withdraw = (hash: string) =>
+    request.post("/api/decisions", {
+      headers: { Origin: baseURL },
+      data: {
+        kind: "spread_dismissal_withdrawal",
+        clientRequestId: crypto.randomUUID(),
+        author: "user",
+        supersedesId: dismissal.id,
+        payload: { evidenceHash: hash },
+      },
+    });
+  expect((await withdraw(dismissal.evidenceHash + "wrong")).status()).toBe(409);
+  await undo.click();
+  await expect(
+    page.getByRole("button", { name: /Not a spread: RESTORE/ }),
+  ).toBeVisible();
+  await expect(undo).toHaveCount(0);
+  expect((await withdraw(dismissal.evidenceHash)).status()).toBe(409);
+  expect(await suggestionsFor(request, "RESTORE")).toHaveLength(1);
+});
+
+test("combine an explicit selection across pages and filters", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  for (const symbol of [
+    "AA",
+    "AB",
+    "AC",
+    "AD",
+    "AE",
+    "AF",
+    "AG",
+    "AH",
+    "AI",
+    "AJ",
+    "ZZ",
+  ])
+    await importLegs(request, baseURL, symbol);
+  await page.goto("/review");
+  const region = page.getByRole("region", {
+    name: "Spread suggestions",
+    exact: true,
+  });
+  await region.getByRole("checkbox", { name: /Select AA / }).check();
+  await region.getByRole("button", { name: "Next", exact: true }).click();
+  await region.getByRole("checkbox", { name: /Select ZZ / }).check();
+  await region.getByLabel("Underlying", { exact: true }).selectOption("AB");
+  await expect(region).toContainText("2 outside filters");
+  await region.getByRole("button", { name: "Combine selected (2)" }).click();
+  await expect(region).toContainText("4 trades become 2");
+  await region
+    .getByRole("button", { name: "Confirm combine selected 2" })
+    .click();
+  await expect(region).toContainText("0 selected");
+  expect(await suggestionsFor(request, "AA")).toHaveLength(0);
+  expect(await suggestionsFor(request, "ZZ")).toHaveLength(0);
+  expect(await suggestionsFor(request, "AB")).toHaveLength(1);
+});
+
+test("rejects a selection if a note changes during confirmation", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await importLegs(request, baseURL, "CONFLICT");
+  const { first } = await onlySuggestion(request, "CONFLICT");
+  await page.goto("/review");
+  const region = page.getByRole("region", {
+    name: "Spread suggestions",
+    exact: true,
+  });
+  await region.getByRole("checkbox", { name: /Select CONFLICT / }).check();
+  await region.getByRole("button", { name: "Combine selected (1)" }).click();
+  await expect(
+    region.getByText("2 trades become 1.", { exact: false }),
+  ).toBeVisible();
+  await record(request, baseURL, "notes", first, { text: "Later note" });
+  await region
+    .getByRole("button", { name: "Confirm combine selected 1" })
+    .click();
+  await expect(region.getByRole("alert")).toContainText("Combined 0 of 1");
+  expect(await suggestionsFor(request, "CONFLICT")).toHaveLength(1);
+});
+
+test("preview is read-only and leg stops can be edited independently after merging", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await importLegs(request, baseURL, "DUAL");
+  const { first, second } = await onlySuggestion(request, "DUAL");
+  await record(request, baseURL, "stop_loss", first, { price: "2.50" });
+  await record(request, baseURL, "stop_loss", second, { price: "1.50" });
+  await record(request, baseURL, "strategy_tags", first, { setup: "breakout" });
+  await record(request, baseURL, "strategy_tags", second, {
+    setup: "pullback",
+  });
+  const journal = async () => (await request.get("/api/journal")).json();
+  const before = await journal();
+  const revisionCount = async () =>
+    (await (await request.get("/api/decisions")).json()).total;
+  const initial = await revisionCount();
+  await page.goto("/review");
+  const region = page.getByRole("region", {
+    name: "Spread suggestions",
+    exact: true,
+  });
+  if (before.total > 2)
+    await region.getByLabel("Underlying", { exact: true }).selectOption("DUAL");
+  await region
+    .getByRole("button", { name: /Combine into one trade: DUAL/ })
+    .click();
+  const preview = region.getByRole("region", { name: "Grouping preview" });
+  await expect(preview).toContainText("SIM-S · USD");
+  await expect(
+    preview.getByRole("row", { name: /^Strategies/ }).getByRole("cell"),
+  ).toHaveText([String(before.total), String(before.total - 1)]);
+  expect((await journal()).buildId).toBe(before.buildId);
+  expect(await revisionCount()).toBe(initial);
+  await region
+    .getByLabel("Keep separate notes and stop prices per leg")
+    .check();
+  await region.getByRole("button", { name: /Confirm combine: DUAL/ }).click();
+  await expect(preview).toHaveCount(0);
+  await expect.poll(async () => (await journal()).total).toBe(before.total - 1);
+  await page.goto(`/strategies/${first}`);
+  const legs = page.getByRole("region", { name: "Leg notes and stops" });
+  await expect(legs).toContainText("2.50");
+  const original = page.getByRole("region", { name: "From combined trades" });
+  await expect(original).toContainText("pullback");
+  await expect(original).not.toContainText("Stop price");
+  const leg = legs.locator("details").filter({ hasText: "1.50" });
+  await leg.locator("summary").click();
+  await leg.getByLabel("Stop price", { exact: true }).fill("1.25");
+  await leg.getByRole("button", { name: "Save stop price" }).click();
+  await expect(legs).toContainText("1.25");
+  const detail = await (await request.get(`/api/strategies/${first}`)).json();
+  expect(detail.legRecords).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ strategyId: first, stopLoss: "2.50" }),
+      expect.objectContaining({ strategyId: second, stopLoss: "1.25" }),
+    ]),
+  );
+});
+
+test("a failed second preview cannot refresh the first confirmation's watermark", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await importLegs(request, baseURL, "AAA");
+  await importLegs(request, baseURL, "AAB");
+  const { first, second } = await onlySuggestion(request, "AAA");
+  await record(request, baseURL, "stop_loss", first, { price: "2.50" });
+  await record(request, baseURL, "notes", second, { text: "leg note" });
+  await page.goto("/review");
+  const region = page.getByRole("region", {
+    name: "Spread suggestions",
+    exact: true,
+  });
+  await region
+    .getByRole("button", { name: /Combine into one trade: AAA/ })
+    .click();
+  const confirm = region.getByRole("button", { name: /Confirm combine: AAA/ });
+  await expect(confirm).toBeVisible();
+  await record(request, baseURL, "notes", first, { text: "new thesis" });
+  await page.route("**/api/review/spread-preview", (r) => r.abort());
+  await region
+    .getByRole("button", { name: /Combine into one trade: AAB/ })
+    .click();
+  await expect(region.getByRole("alert")).toContainText("Could not preview");
+  const saved = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/decisions") && r.request().method() === "POST",
+  );
+  await confirm.click();
+  expect((await saved).status()).toBe(409);
+  const detail = await (await request.get("/api/strategies/" + first)).json();
+  expect(detail.metadata.notes).toBe("new thesis");
 });

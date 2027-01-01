@@ -38,6 +38,7 @@ export function StrategyNotes({
   stopLoss: string | null;
   onSaved?: () => void;
 }) {
+  const uid = encodeURIComponent(strategyId);
   const [note, setNote] = useState(() => field(notes));
   const [stop, setStop] = useState(() => field(stopLoss));
   const { save, busy } = useSaveDecision(onSaved);
@@ -81,21 +82,27 @@ export function StrategyNotes({
         aria-label="Note form"
         onSubmit={(event) => void submit(event, note, setNote, noteDecision)}
       >
-        <label htmlFor="strategy-note">
+        <label htmlFor={`${uid}-strategy-note`}>
           Why you took this trade, or what you learned
         </label>
         <textarea
-          id="strategy-note"
+          id={`${uid}-strategy-note`}
           aria-label="Note"
           aria-invalid={note.error !== null}
-          aria-describedby={note.error ? "strategy-note-error" : undefined}
+          aria-describedby={
+            note.error ? `${uid}-strategy-note-error` : undefined
+          }
           value={note.text}
           onChange={(event) =>
             setNote({ ...note, text: event.target.value, saved: false })
           }
         />
         {note.error !== null ? (
-          <p id="strategy-note-error" className="form-error" role="alert">
+          <p
+            id={`${uid}-strategy-note-error`}
+            className="form-error"
+            role="alert"
+          >
             {note.error}
           </p>
         ) : null}
@@ -119,22 +126,28 @@ export function StrategyNotes({
           void submit(event, stop, setStop, stopLossDecision)
         }
       >
-        <label htmlFor="strategy-stop-price">
+        <label htmlFor={`${uid}-strategy-stop-price`}>
           Stop price <span className="muted">(optional)</span>
         </label>
         <input
-          id="strategy-stop-price"
+          id={`${uid}-strategy-stop-price`}
           aria-label="Stop price"
           inputMode="decimal"
           aria-invalid={stop.error !== null}
-          aria-describedby={stop.error ? "strategy-stop-error" : undefined}
+          aria-describedby={
+            stop.error ? `${uid}-strategy-stop-error` : undefined
+          }
           value={stop.text}
           onChange={(event) =>
             setStop({ ...stop, text: event.target.value, saved: false })
           }
         />
         {stop.error !== null ? (
-          <p id="strategy-stop-error" className="form-error" role="alert">
+          <p
+            id={`${uid}-strategy-stop-error`}
+            className="form-error"
+            role="alert"
+          >
             {stop.error}
           </p>
         ) : null}

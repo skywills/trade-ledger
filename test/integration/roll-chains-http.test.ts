@@ -5,6 +5,7 @@ import {
   activeProjection,
   rebuild,
 } from "../../src/server/builds/service.js";
+import { appendDecision } from "../../src/server/decisions/service.js";
 import { registerRollRoutes } from "../../src/server/http/routes-rolls.js";
 import {
   commitImport,
@@ -121,6 +122,39 @@ describe("roll chain HTTP", () => {
     ]);
   });
 
+  it("retains the same priced hop after combining both ends", async () => {
+    await importRoll();
+    const link = active().projection.links.find((l) => l.type === "roll");
+    if (!link) throw new Error("Expected a roll");
+    const { from, to } = link;
+    await appendDecision(
+      t.store,
+      {
+        author: "user",
+        clientRequestId: "merge",
+        kind: "group_merge",
+        payload: { chosenStrategyId: from, mergedStrategyIds: [to] },
+      },
+      0,
+    );
+    await rebuild(t.store, {
+      mode: "full",
+      parserVersion: "flex-v1",
+      algorithmVersion: ALGORITHM_VERSION,
+      signal: new AbortController().signal,
+    });
+    expect(active().projection.strategies).toHaveLength(1);
+    const response = await app.inject(`/api/strategies/${from}/roll-chain`);
+    const body = StrategyRollChainResponseSchema.parse(response.json());
+    expect(body.chain).toMatchObject({
+      rolls: 1,
+      netCredit: "100",
+      steps: [{ strategyId: from }, { strategyId: to, ownerId: from }],
+    });
+    expect(
+      (await app.inject("/api/analytics/roll-chains")).json(),
+    ).toMatchObject({ chains: 1, totalRolls: 1, netCredit: "100" });
+  });
   it("serves the chains inside a lifecycle", async () => {
     await importRoll();
     const cycles = active().projection.lifecycles?.lifecycles ?? [];
